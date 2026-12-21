@@ -93,6 +93,7 @@ body.busy #ring{opacity:1}
     <label class="f">モデル名（空欄なら使えるものを自動で選ぶ）
       <input id="model" type="text" spellcheck="false">
     </label>
+    <small id="cur"></small>
     <div class="row"><button type="submit" class="btn">保存</button><button type="button" id="test" class="btn sub">試しに話す</button><button type="button" id="close" class="btn sub">閉じる</button></div>
     <div id="stat" aria-live="polite"></div>
   </form>
@@ -456,7 +457,8 @@ addEventListener('pointerup',()=>{pet=null});
 /* ============ 設定画面 ============ */
 const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
 $('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
-function fillSet(){$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
+function showCur(){$('cur').textContent=S.model?'今つながっているモデル: '+S.model+(S.search===false?'（検索なし）':''):'まだ接続していません'}
+function fillSet(){showCur();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
 function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;saveS()}
 fillSet();
 $('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
@@ -583,7 +585,7 @@ const live={
     for(const c of cands){
       try{
         await this.connect(c);
-        if(S.model!==c.model){S.model=c.model;saveS()}
+        S.model=c.model;S.search=c.search;saveS();showCur();if(!setp.classList.contains('on'))$('model').value=S.model;
         setStat('接続できました（モデル: '+c.model+(c.search?'、検索あり':'、検索なし')+'）');
         break;
       }catch(r){
