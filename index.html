@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0d10">
+<title>ミル</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0d10;--eye:#b8f5d0;--ink:#e9f2ec;--dim:#7d8a83;--acc:#ffb38a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--eye);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+#cam{position:fixed;width:1px;height:1px;opacity:0;pointer-events:none}
+#hit{position:fixed;inset:0;border:0;background:none;padding:0;width:100%;z-index:1}
+#top{position:fixed;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;z-index:3}
+#clock{font-size:clamp(18px,3vmin,28px);font-weight:700;color:var(--dim);letter-spacing:.02em;display:flex;align-items:center;gap:.6em}
+#clock small{font-size:.6em;font-weight:500}
+#mic{width:9px;height:9px;border-radius:50%;background:transparent;transition:background .3s}
+#mic[data-s=wake]{background:#b8f5d055}
+#mic[data-s=live]{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+#tools{display:flex;gap:8px;transition:opacity .6s}
+body.calm #tools{opacity:0;pointer-events:none}
+#tools button{width:44px;height:44px;border-radius:50%;border:1px solid #ffffff1f;background:#ffffff0d;display:grid;place-items:center;padding:0}
+#tools svg{width:20px;height:20px;stroke:var(--dim);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<canvas id="cv" aria-hidden="true"></canvas>
+<video id="cam" muted playsinline></video>
+<button id="hit" aria-label="タップして話しかける。なでると喜ぶ"></button>
+<div id="top">
+  <div id="clock"><span id="time">--:--</span><small id="date"></small><i id="mic" title="マイクの状態"></i></div>
+  <div id="tools">
+    <button id="palbtn" aria-label="表情を試す"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9.5h0M15 9.5h0"/></svg></button>
+    <button id="setbtn" aria-label="設定"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button id="full" aria-label="全画面"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</div>
+
+<style>
+#ring{position:fixed;left:50%;bottom:24vh;translate:-50% 0;display:flex;gap:8px;opacity:0;transition:opacity .3s;z-index:2;pointer-events:none}
+#ring i{width:10px;height:10px;border-radius:50%;background:var(--acc);animation:dot 1s infinite ease-in-out}
+#ring i:nth-child(2){animation-delay:.15s}#ring i:nth-child(3){animation-delay:.3s}
+@keyframes dot{50%{transform:translateY(-8px);opacity:.5}}
+body.busy #ring{opacity:1}
+#bottom{position:fixed;inset:auto 0 0;padding:0 18px 22px;z-index:3;display:grid;gap:10px;justify-items:center;pointer-events:none}
+#pal{display:none;flex-wrap:wrap;justify-content:center;gap:6px;max-width:960px;pointer-events:auto;margin-bottom:6px}
+#pal.on{display:flex}
+#pal button{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #ffffff26;background:#0b0d10cc;font-size:15px}
+#pal button[aria-pressed=true]{background:var(--eye);color:#0b0d10;border-color:var(--eye)}
+#set{display:none;width:min(640px,100%);max-height:70vh;overflow:auto;pointer-events:auto;background:#0b0d10f0;border:1px solid #ffffff1f;border-radius:20px;padding:18px;gap:14px;margin-bottom:6px}
+#set.on{display:grid}
+#set h2{margin:0;font-size:18px}
+#set label.f{display:grid;gap:6px;font-size:15px}
+#set input[type=password],#set input[type=text],#set select{font-size:16px;padding:10px 14px;border-radius:12px;border:1px solid #ffffff26;background:#ffffff0f;width:100%}
+#set label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}
+#set input[type=checkbox]{width:22px;height:22px;accent-color:var(--eye)}
+#set .row{display:flex;gap:8px;flex-wrap:wrap}
+#set .btn{min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--eye);color:#0b0d10;font-weight:700}
+#set .btn.sub{background:#ffffff14;color:var(--ink);border:1px solid #ffffff26}
+#set small,#stat{color:var(--dim);font-size:13px;line-height:1.5}
+#stat{min-height:1.5em}
+#set a{color:var(--eye)}
+#you{font-size:clamp(14px,2.2vmin,18px);color:var(--dim);min-height:1.5em;text-align:center;max-width:70ch}
+#say{font-size:clamp(17px,3vmin,26px);font-weight:500;text-align:center;max-width:36ch;min-height:1.55em;text-wrap:pretty}
+</style>
+<div id="ring" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="bottom">
+  <div id="pal" role="group" aria-label="表情"></div>
+  <form id="set" aria-label="設定" autocomplete="off">
+    <h2>ミルの設定</h2>
+    <label class="f">Gemini APIキー
+      <input id="key" type="password" placeholder="Google AI Studioで作ったキー" spellcheck="false">
+    </label>
+    <small>キーはこのタブレットのブラウザにだけ保存され、Googleとの通信以外には使いません。<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">キーを作る（Google AI Studio）</a>。支払い情報を登録しなければ料金はかかりません。</small>
+    <label class="f">声
+      <select id="voice"></select>
+    </label>
+    <label class="c"><input id="optWake" type="checkbox">「ねえミル」と呼ぶと起きる</label>
+    <label class="c"><input id="optGate" type="checkbox">カメラに人が映っているときだけ呼びかけを待つ</label>
+    <label class="c"><input id="optCam" type="checkbox">カメラで人を見る（目が追いかける・人が来ると起きる）</label>
+    <label class="c"><input id="optDuplex" type="checkbox">ミルが話している間はマイクを止める（自分の声に反応しないように）</label>
+    <label class="f">モデル名（提供終了したときだけ変える）
+      <input id="model" type="text" spellcheck="false">
+    </label>
+    <div class="row"><button type="submit" class="btn">保存</button><button type="button" id="test" class="btn sub">試しに話す</button><button type="button" id="close" class="btn sub">閉じる</button></div>
+    <div id="stat" aria-live="polite"></div>
+  </form>
+  <div id="you"></div>
+  <div id="say" aria-live="polite"></div>
+</div>
+
+<script>
+{
+/* ============ 設定 ============ */
+const NAME='ミル';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EYE='#b8f5d0',GLOW='rgba(184,245,208,.5)',BG='#0b0d10',PINK='#ff8fa3',TEAR='#8fd3ff',ACC='#ffb38a',RED='#ff7a6b';
+
+const LABEL={neutral:'ふつう',happy:'うれしい',laugh:'大笑い',love:'大好き',kirakira:'キラキラ',excited:'ワクワク',wink:'ウインク',calm:'ほっこり',shy:'照れる',smug:'ドヤ顔',curious:'興味津々',think:'考え中',confused:'混乱',surprised:'びっくり',scared:'こわい',nervous:'あせる',sad:'かなしい',cry:'泣く',angry:'怒る',pout:'むすっ',doubt:'じとー',determined:'やる気',bored:'退屈',sleepy:'ねむい',dizzy:'目が回る',ko:'ばたんきゅー',listen:'きいてる'};
+
+/* 目のパラメータ(Cozmo/Vector式): 幅・高さ・角丸・上まぶた(位置/角度/たるみ)・下まぶた(位置/カーブ)・ハイライト */
+const E0={w:1,h:1,r:.44,up:0,upA:0,upC:0,lo:0,loC:0,dx:0,dy:0,shine:.25};
+const F0={gap:1,tilt:0,y:0,cheek:0,dim:1};
+/* blink=回数/分(18回/分が最も親しみやすいという研究を基準), sac=注視時間ms, gaze=視線の性格, spd=バネの硬さ, antic=予備動作 */
+const MOOD={
+ neutral:{blink:18,sac:[700,2600],gaze:'free'},
+ listen:{L:{w:1.05,h:1.08,shine:.8},blink:12,sac:[900,2800],gaze:'center',spd:'snap'},
+ think:{L:{up:.26,upA:-8,h:.94},R:{up:.16,upA:-8,h:.98},blink:9,sac:[250,700],gaze:'up'},
+ happy:{L:{lo:.42,loC:1,h:.96,shine:.5},f:{y:-.03},blink:18,gaze:'free',idle:'bob'},
+ laugh:{sym:['gt','lt'],f:{cheek:.8,y:-.03},gaze:'center',idle:'shake',spd:'snap'},
+ love:{sym:['heart','heart'],f:{cheek:.9},gaze:'center',fx:'hearts',idle:'pulse'},
+ kirakira:{sym:['star','star'],f:{y:-.03},gaze:'center',fx:'sparkle',idle:'pulse'},
+ excited:{L:{w:1.12,h:1.14,r:.5,shine:1},f:{gap:1.05},blink:20,sac:[250,900],gaze:'free',idle:'hop',fx:'twinkle',spd:'snap',antic:{L:{h:.78,w:1.06},f:{y:.03}}},
+ wink:{L:{lo:.3,loC:1,shine:.7},sym:[null,'arc'],f:{tilt:-5},gaze:'center',spd:'snap'},
+ calm:{sym:['u','u'],f:{cheek:.4,y:.02},blink:0,gaze:'center',idle:'breath'},
+ shy:{L:{lo:.48,loC:1,h:.88,shine:.5},f:{cheek:1,tilt:6,y:.04},blink:26,sac:[500,1400],gaze:'shy'},
+ smug:{L:{up:.44,upA:-3,lo:.22,loC:.7},R:{up:.5,upA:-3,lo:.22,loC:.7},f:{tilt:-4},blink:9,gaze:'side'},
+ curious:{L:{up:.18,h:.95},R:{w:1.16,h:1.16,shine:.9},f:{tilt:9},blink:12,sac:[400,1400],gaze:'free',spd:'snap'},
+ confused:{L:{w:.78,h:.8},R:{up:.2,upA:-12},f:{tilt:-8},blink:16,sac:[400,1200],gaze:'free',deco:'q'},
+ surprised:{L:{w:1.14,h:1.24,r:.5,shine:.6},f:{gap:1.1,y:-.04},blink:5,gaze:'fixed',spd:'pop',fx:'bang',antic:{L:{h:.62,up:.22},f:{y:.04}}},
+ scared:{L:{w:.74,h:.84,r:.5,up:.1,upA:-14},f:{gap:.9},blink:24,sac:[150,450],gaze:'dart',idle:'tremble',fx:'sweat',spd:'pop',antic:{L:{h:1.18,w:1.1}}},
+ nervous:{L:{up:.2,upA:-12,lo:.08,h:.95},blink:32,sac:[200,600],gaze:'dart',fx:'sweat'},
+ sad:{L:{up:.36,upA:-17,h:.9},f:{y:.06},blink:12,sac:[1500,3500],gaze:'down',spd:'slow'},
+ cry:{L:{up:.38,upA:-18,lo:.12,loC:.2,h:.92,shine:.9},f:{y:.05},blink:22,gaze:'down',idle:'sob',fx:'tears',spd:'slow'},
+ angry:{L:{up:.42,upA:22,lo:.12,w:1.02},blink:7,sac:[800,2200],gaze:'fixed',idle:'tremble',deco:'anger',spd:'snap',antic:{L:{h:1.12,up:0}}},
+ pout:{L:{up:.28,upA:10,lo:.3,loC:0},f:{cheek:.6,tilt:-4},blink:14,gaze:'side'},
+ doubt:{L:{up:.5,lo:.16},R:{up:.57,lo:.16},blink:4,gaze:'fixed',spd:'slow'},
+ determined:{L:{up:.3,upA:13,lo:.2,loC:.3,shine:.9},f:{y:-.02},blink:10,gaze:'fixed',fx:'twinkle',spd:'snap'},
+ bored:{L:{up:.5,lo:.08},blink:9,sac:[2500,5000],gaze:'slow',spd:'slow'},
+ sleepy:{L:{up:.62,upC:.3},blink:28,sac:[2500,5000],gaze:'slow',idle:'sway',spd:'slow',slowBlink:1},
+ dizzy:{sym:['spiral','spiral'],f:{y:.02},idle:'sway',gaze:'center'},
+ ko:{sym:['x','x'],f:{y:.07,tilt:-6},gaze:'center',spd:'slow'}
+};
+const SPD={norm:[170,19],snap:[330,22],pop:[560,25],slow:[60,14]};
+
+/* ============ 状態 ============ */
+const $=i=>document.getElementById(i);
+const cv=$('cv'),ctx=cv.getContext('2d'),say=$('say'),you=$('you'),pal=$('pal'),setp=$('set'),stat=$('stat'),micDot=$('mic');
+const ocs=[document.createElement('canvas'),document.createElement('canvas')];
+let W=0,H=0,u=0,DPR=1;
+const rnd=a=>(Math.random()*2-1)*a, rr=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+let mood='neutral',moodTimer=0,overlay=null,overlayTimer=0,anticUntil=0,anticPose=null;
+const cur={L:{...E0},R:{...E0},f:{...F0}},vel={L:{},R:{},f:{}},tgt={L:{...E0},R:{...E0},f:{...F0}};
+const sym=[{name:null,want:null,mix:0,v:0},{name:null,want:null,mix:0,v:0}];
+let gx=0,gy=0,gvx=0,gvy=0,gtx=0,gty=0,hx=0,hy=0,hvx=0,hvy=0,gSide=1,nextSac=0,nextMicro=0,gazeSeq=[];
+let blinkT=-1,blinkSlow=false,dblQueued=false,nextBlink=0;
+let talking=false,talkKick=0,nextSyl=0,emph=0,nextEmph=0;
+let parts=[],nextFx=0,deco={q:0,anger:0};
+let ptr={x:0,y:0,t:-1e9},pet=null,petted=false,suppressClick=false;
+let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle=performance.now()+15000;
+
+/* 設定(このブラウザにだけ保存) */
+const DEF={key:'',voice:'Leda',model:'gemini-2.5-flash-native-audio-preview-12-2025',wake:true,cam:true,gate:true,duplex:true};
+let S={...DEF};
+try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
+function saveS(){try{localStorage.setItem('mil-gemini',JSON.stringify(S))}catch{}}
+/* ============ 表情 ============ */
+function pose(m){
+  const M=MOOD[m]||MOOD.neutral;
+  const L={...E0,...(M.L||{})},R={...E0,...(M.L||{}),...(M.R||{})},f={...F0,...(M.f||{})};
+  return {L,R,f};
+}
+function merge(p,o){if(!o)return p;for(const k of['L','R','f'])Object.assign(p[k],o[k]||{});if(o.L&&!o.R)Object.assign(p.R,o.L);return p}
+function retarget(now){
+  let p=pose(mood);
+  if(now<anticUntil&&anticPose)p=merge(pose('neutral'),anticPose);
+  merge(p,overlay);
+  if(sleeping){p.L.up=p.R.up=.9;p.L.upC=p.R.upC=.4;p.f.dim=isNight()?.25:.45;p.f.y=.05}
+  Object.assign(tgt.L,p.L);Object.assign(tgt.R,p.R);Object.assign(tgt.f,p.f);
+}
+function setMood(m,back){
+  if(!MOOD[m])m='neutral';
+  const now=performance.now(),M=MOOD[m],changed=m!==mood;
+  mood=m;
+  if(changed&&M.antic&&!RM){anticPose=M.antic;anticUntil=now+120;setTimeout(()=>retarget(performance.now()),125)}
+  retarget(now);
+  sym.forEach((s,i)=>{s.want=M.sym?.[i]||null});
+  if(changed){gSide=Math.random()<.5?-1:1;nextSac=now;gazeSeq=[];if(M.fx==='bang')emit('bang');nextFx=now}
+  pal.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+  clearTimeout(moodTimer);
+  if(back)moodTimer=setTimeout(()=>{if(!busy&&!listening&&!talking&&!sleeping)setMood('neutral')},back);
+}
+function setOverlay(o,ms){overlay=o;retarget(performance.now());clearTimeout(overlayTimer);overlayTimer=setTimeout(()=>{overlay=null;retarget(performance.now())},ms)}
+function setBusy(b){busy=b;document.body.classList.toggle('busy',b)}
+
+/* ============ 視線(サッカード+マイクロサッカード+視線外し) ============ */
+function pickGaze(mode){
+  switch(mode){
+    case 'center':return Math.random()<.12?[gSide*rr(.4,.6),rr(-.2,.05),rr(400,900)]:[rnd(.07),rnd(.05)];
+    case 'up':return [gSide*rr(.3,.7),rr(-.75,-.45)];
+    case 'down':return [rnd(.35),rr(.4,.6)];
+    case 'shy':return [gSide*rr(.35,.55),rr(.35,.55)];
+    case 'side':return [gSide*rr(.5,.65),rnd(.08)];
+    case 'fixed':return [rnd(.04),rnd(.03)];
+    case 'dart':return [rnd(.85),rnd(.55)];
+    case 'slow':return [rnd(.6),rr(-.1,.35)];
+    case 'speak':return Math.random()<.2?[gSide*rr(.35,.55),rr(-.3,-.1),rr(350,700)]:[rnd(.06),rnd(.05)];
+    default:return Math.random()<.5?[rnd(.15),rnd(.1)]:[rnd(.8),rnd(.5)];
+  }
+}
+function updateGaze(now){
+  const M=MOOD[mood];
+  if(now-ptr.t<1800&&!busy){gtx=Math.max(-1,Math.min(1,(ptr.x-W/2)/(W*.38)));gty=Math.max(-1,Math.min(1,(ptr.y-H*.46)/(H*.38)));return}
+  if(gazeSeq.length&&now>=gazeSeq[0][2]){const [x,y]=gazeSeq.shift();saccade(x,y);nextSac=now+1e9;if(!gazeSeq.length)nextSac=now+900;return}
+  if(gazeSeq.length)return;
+  if(now>=nextSac){
+    let mode=M.gaze;if(talking&&(mode==='free'||mode==='center'))mode='speak';if(listening)mode='center';
+    const g=pickGaze(mode);saccade(g[0],g[1]);
+    const [a,b]=M.sac||[700,2600];nextSac=now+(g[2]||rr(a,b))*(RM?2:1);
+  }else if(now>=nextMicro){gtx+=rnd(.03);gty+=rnd(.02);nextMicro=now+rr(250,700)}
+}
+function saccade(x,y){
+  if(cam.seen()){x=clamp(x*.7+cam.fx*.85,-1,1);y=clamp(y*.7+cam.fy*.6,-1,1)} /* カメラに映った人の方を基準に見る */
+  const amp=Math.hypot(x-gtx,y-gty);gtx=x;gty=y;
+  if(amp>.45&&Math.random()<.35)blink(); /* 大きな視線移動にはまばたきが伴いやすい */
+}
+
+/* ============ まばたき ============ */
+function blink(){if(blinkT<0){blinkT=0;blinkSlow=!!MOOD[mood].slowBlink||sleeping;dblQueued=Math.random()<.12}}
+function blinkVal(dt){
+  if(blinkT<0)return 0;
+  blinkT+=dt*1000;
+  const c=blinkSlow?150:70,h=blinkSlow?90:35,o=blinkSlow?280:150;let b;
+  if(blinkT<c)b=(blinkT/c)**2;else if(blinkT<c+h)b=1;else if(blinkT<c+h+o){const t=(blinkT-c-h)/o;b=1-(1-(1-t)**2)}else{b=0;blinkT=-1;if(dblQueued){dblQueued=false;setTimeout(()=>{blinkT=0},70)}}
+  return b;
+}
+function scheduleBlink(now){
+  const rate=sleeping?6:(MOOD[mood].blink??18);
+  if(!rate){nextBlink=now+2000;return}
+  const mean=60000/rate;nextBlink=now+Math.min(mean*3,Math.max(600,-Math.log(1-Math.random())*mean));
+}
+
+/* ============ パーティクル ============ */
+function emit(k){
+  const g=cur.f.gap,ex=.88*u*g;
+  const P={k,age:0,x:0,y:0,vx:0,vy:0,g:0,life:1,s:.1*u,rot:0,col:EYE};
+  switch(k){
+    case 'hearts':Object.assign(P,{x:rnd(2.2*u),y:rr(.1,.5)*u,vx:rnd(.15*u),vy:-rr(.5,.9)*u,life:1.8,s:rr(.16,.26)*u,col:PINK,rot:rnd(.4)});break;
+    case 'sparkle':Object.assign(P,{x:rnd(2.6*u),y:rnd(1.2*u),life:.9,s:rr(.08,.18)*u,col:Math.random()<.5?'#fff3b0':EYE});break;
+    case 'twinkle':{const sd=Math.random()<.5?-1:1;Object.assign(P,{x:sd*(ex+.75*u+rnd(.2*u)),y:-.85*u+rnd(.25*u),life:.8,s:rr(.1,.16)*u,col:'#fff3b0'});break}
+    case 'tears':{const sd=Math.random()<.5?-1:1;Object.assign(P,{x:sd*ex+rnd(.12*u)-sd*.1*u,y:.62*u,vx:sd*.08*u,vy:.25*u,g:2.4*u,life:1,s:.09*u,col:TEAR});break}
+    case 'sweat':Object.assign(P,{x:ex+.72*u,y:-.8*u,vy:.22*u,g:.06*u,life:1.8,s:.13*u,col:'#9ad8ff'});break;
+    case 'z':Object.assign(P,{x:1.2*u,y:-.9*u,vx:.18*u,vy:-.32*u,life:2.4,s:rr(.28,.4)*u,col:EYE});break;
+    case 'bang':Object.assign(P,{x:ex+.8*u,y:-1.05*u,life:1,s:.7*u,col:ACC});break;
+  }
+  if(!RM||k==='bang')parts.push(P);
+}
+const FXI={hearts:420,sparkle:240,twinkle:650,tears:280,sweat:2200};
+function dropPath(c,s){c.beginPath();c.moveTo(0,-s);c.bezierCurveTo(s*.9,s*.2,s*.6,s,0,s);c.bezierCurveTo(-s*.6,s,-s*.9,s*.2,0,-s)}
+function starPath(c,s){c.beginPath();c.moveTo(0,-s);c.quadraticCurveTo(0,0,s,0);c.quadraticCurveTo(0,0,0,s);c.quadraticCurveTo(0,0,-s,0);c.quadraticCurveTo(0,0,0,-s)}
+function drawParts(dt,t){
+  for(const p of parts){p.age+=dt;p.vy+=p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt}
+  parts=parts.filter(p=>p.age<p.life);
+  for(const p of parts){
+    const k=p.age/p.life,a=Math.min(1,k/.15,(1-k)/.3);
+    ctx.save();ctx.globalAlpha=Math.max(0,a);ctx.translate(p.x,p.y);ctx.fillStyle=p.col;
+    if(p.k==='hearts'){ctx.rotate(p.rot+Math.sin(t*4+p.x)*.2);symPath(ctx,'heart',p.s*2);ctx.fill()}
+    else if(p.k==='sparkle'||p.k==='twinkle'){const s=p.s*Math.sin(Math.PI*k);ctx.rotate(k*1.5);starPath(ctx,Math.max(.1,s));ctx.fill()}
+    else if(p.k==='tears'||p.k==='sweat'){dropPath(ctx,p.s);ctx.fill()}
+    else{const pop=p.k==='bang'?1+.6*Math.max(0,1-k*6)*Math.sin(k*30):1;ctx.scale(pop,pop);ctx.font=`700 ${p.s}px "Zen Maru Gothic",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.k==='bang'?'!':'Z',0,0)}
+    ctx.restore();
+  }
+}
+
+/* ============ 記号の目 ============ */
+function symPath(c,name,S,t=0){
+  c.beginPath();
+  switch(name){
+    case 'heart':c.moveTo(0,.4*S);c.bezierCurveTo(-.62*S,0,-.5*S,-.52*S,0,-.22*S);c.bezierCurveTo(.5*S,-.52*S,.62*S,0,0,.4*S);c.closePath();break;
+    case 'star':for(let i=0;i<10;i++){const r=i%2?.21*S:.48*S,a=-Math.PI/2+i*Math.PI/5;c.lineTo(Math.cos(a)*r,Math.sin(a)*r)}c.closePath();break;
+    case 'gt':c.moveTo(-.26*S,-.34*S);c.lineTo(.24*S,0);c.lineTo(-.26*S,.34*S);break;
+    case 'lt':c.moveTo(.26*S,-.34*S);c.lineTo(-.24*S,0);c.lineTo(.26*S,.34*S);break;
+    case 'arc':c.moveTo(-.38*S,.1*S);c.quadraticCurveTo(0,-.4*S,.38*S,.1*S);break;
+    case 'u':c.moveTo(-.38*S,-.08*S);c.quadraticCurveTo(0,.36*S,.38*S,-.08*S);break;
+    case 'x':c.moveTo(-.28*S,-.28*S);c.lineTo(.28*S,.28*S);c.moveTo(.28*S,-.28*S);c.lineTo(-.28*S,.28*S);break;
+    case 'spiral':for(let a=0;a<=4.6*Math.PI;a+=.15){const r=.03*S+.38*S*a/(4.6*Math.PI);c.lineTo(Math.cos(a+t)*r,Math.sin(a+t)*r*1.1)}break;
+  }
+}
+const FILLED={heart:1,star:1};
+function drawSym(name,mix,x,y,t,side){
+  if(mix<.01)return;
+  let S=u*1.25*mix,rot=0;
+  if(name==='heart')S*=1+.07*Math.sin(t*9);
+  if(name==='star'){rot=t*.8*side;S*=1+.06*Math.sin(t*6)}
+  ctx.save();ctx.translate(x,y);ctx.rotate(rot);
+  ctx.shadowBlur=u*.3;ctx.shadowColor=name==='heart'?'rgba(255,143,163,.6)':GLOW;
+  ctx.fillStyle=name==='heart'?PINK:EYE;ctx.strokeStyle=EYE;ctx.lineWidth=.17*u*Math.min(1,mix);ctx.lineCap=ctx.lineJoin='round';
+  symPath(ctx,name,S,name==='spiral'?-t*6*side:0);
+  if(FILLED[name]){ctx.fill();ctx.lineWidth=.06*u;ctx.strokeStyle=ctx.fillStyle;ctx.stroke()}else ctx.stroke();
+  ctx.restore();
+}
+
+/* ============ 普通の目(まぶたで形を作る) ============ */
+function roundRect(c,x,y,w,h,r){r=Math.min(r,w/2,h/2);c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+function drawEye(i,p,x,y,b,sq,vis){
+  if(vis<.02)return;
+  const side=i?1:-1,oc=ocs[i],o=oc.getContext('2d'),C=oc.width/2;
+  const breath=1+.012*Math.sin(performance.now()/1000*Math.PI*2/3.6);
+  let w=p.w*u*(1+b*.12)*(1+sq*.5)*(1-Math.abs(gx)*.07)*vis;
+  let h=p.h*u*1.43*(1-b*.93)*(1-sq)*(1+gx*side*.06)*breath*vis;
+  h=Math.max(h,u*.06*vis);
+  o.clearRect(0,0,oc.width,oc.height);
+  o.fillStyle=EYE;roundRect(o,C-w/2,C-h/2,w,h,Math.min(w,h)*p.r);o.fill();
+  if(p.shine>.02&&b<.5){o.globalAlpha=Math.min(1,p.shine);o.fillStyle='#fff';o.beginPath();o.ellipse(C+w*.17,C-h*.2,Math.min(w,h)*.15,Math.min(w,h)*.15,0,0,7);o.fill();o.beginPath();o.ellipse(C+w*.02,C-h*.04,Math.min(w,h)*.06,Math.min(w,h)*.06,0,0,7);o.fill();o.globalAlpha=1}
+  o.globalCompositeOperation='destination-out';o.fillStyle='#000';
+  if(p.up>.005){o.save();o.translate(C,C-h/2+p.up*h);o.rotate(-side*p.upA*Math.PI/180);o.beginPath();o.moveTo(-1.5*w,0);o.lineTo(-.62*w,0);o.quadraticCurveTo(0,p.upC*h*.5,.62*w,0);o.lineTo(1.5*w,0);o.lineTo(1.5*w,-2*h);o.lineTo(-1.5*w,-2*h);o.closePath();o.fill();o.restore()}
+  if(p.lo>.005){const e=p.loC*h*.55;o.save();o.translate(C,C+h/2-p.lo*h);o.beginPath();o.moveTo(-1.5*w,e);o.lineTo(-.62*w,e);o.quadraticCurveTo(0,-e,.62*w,e);o.lineTo(1.5*w,e);o.lineTo(1.5*w,2*h);o.lineTo(-1.5*w,2*h);o.closePath();o.fill();o.restore()}
+  o.globalCompositeOperation='source-over';
+  ctx.shadowBlur=sleeping?0:u*.3;ctx.shadowColor=GLOW;ctx.drawImage(oc,x-C,y-C);ctx.shadowBlur=0;
+}
+
+/* ============ メインループ ============ */
+function resize(){
+  DPR=1;W=cv.width=Math.round(innerWidth*DPR);H=cv.height=Math.round(innerHeight*DPR);
+  u=Math.min(W,H)*.2;for(const oc of ocs)oc.width=oc.height=Math.ceil(u*2.8);
+}
+addEventListener('resize',resize);resize();
+
+function spring(c,v,t,k,d,dt){for(const key in t){const x=c[key]??0,vv=v[key]??0,a=k*(t[key]-x)-d*vv,nv=vv+a*dt;v[key]=nv;c[key]=x+nv*dt}}
+let last=performance.now();
+function frame(now){
+  let dt=Math.min(.2,(now-last)/1000);last=now;const t=now/1000;
+  /* 物理(バネ)を細かく刻んで積分: 行き過ぎて戻る「フォロースルー」が自然に出る */
+  const [k,d]=SPD[MOOD[mood].spd||'norm'];
+  updateGaze(now);
+  const n=Math.ceil(dt*240),h=dt/n;
+  for(let s=0;s<n;s++){
+    spring(cur.L,vel.L,tgt.L,k,d,h);spring(cur.R,vel.R,tgt.R,k,d,h);spring(cur.f,vel.f,tgt.f,k*.7,d,h);
+    const ga=1500*(gtx-gx)-75*gvx;gvx+=ga*h;gx+=gvx*h;const gb=1500*(gty-gy)-75*gvy;gvy+=gb*h;gy+=gvy*h;
+    const ha=40*(gx-hx)-11*hvx;hvx+=ha*h;hx+=hvx*h;const hb=40*(gy-hy)-11*hvy;hvy+=hb*h;hy+=hvy*h;
+    for(const s2 of sym){const tg=s2.want===s2.name?(s2.name?1:0):0;const a=300*(tg-s2.mix)-20*s2.v;s2.v+=a*h;s2.mix+=s2.v*h;if(s2.want!==s2.name&&s2.mix<.05){s2.name=s2.want;s2.mix=0;s2.v=0}}
+  }
+  /* まばたき */
+  if(now>=nextBlink){blink();scheduleBlink(now)}
+  const b=blinkVal(dt);
+  /* 話している時: 音節ごとの小さな潰れ+ときどき強調 */
+  /* 話している時: 実際の声の大きさで目が弾む + ときどき強調 */
+  if(talking&&!RM){const lv=voiceLevel();talkKick=Math.max(talkKick,Math.min(.11,lv*.35));if(now>=nextEmph&&lv>.25){emph=1;nextEmph=now+rr(1500,3200)}}
+  if(listening&&!talking&&!RM&&mic.level>.03)talkKick=Math.max(talkKick,-Math.min(.06,mic.level*.6)); /* 聞いている時は声に合わせて目が少し大きくなる */
+  talkKick*=Math.exp(-dt*14);emph*=Math.exp(-dt*5);
+  /* 演出 */
+  const M=MOOD[mood];
+  if(!RM&&M.fx&&FXI[M.fx]&&now>=nextFx){emit(M.fx);nextFx=now+FXI[M.fx]*rr(.7,1.3)}
+  if(sleeping&&now>=nextFx){emit('z');nextFx=now+1500}
+  deco.q+=((M.deco==='q'?1:0)-deco.q)*Math.min(1,dt*8);deco.anger+=((M.deco==='anger'?1:0)-deco.anger)*Math.min(1,dt*8);
+  /* 体の動き */
+  let fx=hx*u*.28,fy=hy*u*.18+cur.f.y*u-emph*.025*u,tilt=cur.f.tilt,sq=talkKick;
+  if(!RM)switch(M.idle){
+    case 'hop':{const s=Math.abs(Math.sin(t*6.5));fy-=s*.07*u;sq+=Math.max(0,.25-s)*.35;break}
+    case 'shake':fx+=Math.sin(t*38)*.02*u;fy-=Math.abs(Math.sin(t*19))*.035*u;break;
+    case 'tremble':fx+=rnd(.012*u);fy+=rnd(.006*u);break;
+    case 'sway':tilt+=Math.sin(t*1.7)*4;fx+=Math.sin(t*1.7)*.05*u;break;
+    case 'bob':fy+=Math.sin(t*3)*.015*u;break;
+    case 'sob':fy-=(Math.sin(t*8)>.7?.025:0)*u;break;
+  }
+  /* 描画 */
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);
+  ctx.globalAlpha=Math.max(.2,Math.min(1,cur.f.dim));
+  ctx.translate(W/2+fx,H*.46+fy);ctx.rotate(tilt*Math.PI/180);
+  const ex=.88*u*cur.f.gap,ox=gx*u*.45,oy=gy*u*.3;
+  /* ほっぺ */
+  if(cur.f.cheek>.02)for(const sd of[-1,1]){ctx.save();ctx.translate(sd*(ex+.12*u)+ox*.5,.82*u+oy*.5);ctx.scale(1,.45);const g=ctx.createRadialGradient(0,0,0,0,0,.42*u);g.addColorStop(0,'rgba(255,143,163,.85)');g.addColorStop(1,'rgba(255,143,163,0)');ctx.globalAlpha=Math.min(1,cur.f.cheek)*Math.max(.2,cur.f.dim);ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,.42*u,0,7);ctx.fill();ctx.restore()}
+  ctx.globalAlpha=Math.max(.2,Math.min(1,cur.f.dim));
+  [cur.L,cur.R].forEach((p,i)=>{
+    const sd=i?1:-1,x=sd*ex+p.dx*u+ox,y=p.dy*u+oy,s=sym[i];
+    const mix=s.name?Math.max(0,s.mix):0,vis=s.name?Math.max(0,1-Math.min(1,s.mix)):1;
+    drawEye(i,p,x,y,s.name?0:b,sq,vis);
+    if(s.name)drawSym(s.name,mix,x,y,t,sd);
+  });
+  /* ?マーク・怒りマーク */
+  if(deco.q>.02){ctx.save();ctx.globalAlpha*=deco.q;ctx.fillStyle=EYE;ctx.font=`700 ${.7*u}px "Zen Maru Gothic",sans-serif`;ctx.textAlign='center';ctx.translate(ex+.95*u,-1.05*u+Math.sin(t*3)*.05*u);ctx.rotate(.2+Math.sin(t*2)*.1);ctx.fillText('?',0,0);ctx.restore()}
+  if(deco.anger>.02){ctx.save();ctx.globalAlpha*=deco.anger;ctx.strokeStyle=RED;ctx.lineCap='round';ctx.translate(-(ex+.85*u),-.95*u);const s=(1+.12*Math.sin(t*10))*.22*u;ctx.scale(s,s);ctx.lineWidth=.3;for(let r=0;r<4;r++){ctx.rotate(Math.PI/2);ctx.beginPath();ctx.moveTo(.35,-1);ctx.quadraticCurveTo(.35,-.35,1,-.35);ctx.stroke()}ctx.restore()}
+  drawParts(dt,t);
+  idleTick(now);
+  schedule(now);
+}
+
+
+
+/* ============ 省エネモード ============ */
+function isNight(){const h=new Date().getHours();return h>=22||h<6}
+function fps(now){
+  if(talking||listening||busy||live.ws||pal.classList.contains('on')||setp.classList.contains('on')||now-ptr.t<3000||now-lastAct<20000)return 60;
+  if(sleeping)return isNight()?6:10;
+  return 24;
+}
+function schedule(now){
+  const f=fps(now);
+  if(f>=60)requestAnimationFrame(frame);
+  else setTimeout(()=>requestAnimationFrame(frame),Math.max(0,1000/f-(performance.now()-now)-4));
+}
+
+/* ============ 待機中の自発的なしぐさ・居眠り ============ */
+function present(now=performance.now()){return now-cam.lastFaceT<60000}
+function idleTick(now){
+  if(busy||listening||talking||sleeping||live.ws||pal.classList.contains('on')||setp.classList.contains('on'))return;
+  const quiet=now-Math.max(lastAct,cam.on?cam.lastFaceT:0);
+  if(quiet>(isNight()?60000:180000)){sleeping=true;setMood('sleepy');say.textContent='';you.textContent='';return}
+  if(mood!=='neutral'||now<nextIdle)return;
+  nextIdle=now+rr(12000,28000);
+  const late=isNight();
+  const acts=['scan','stretch','blip','double','blip'];if(late)acts.push('yawn','yawn');
+  const a=acts[Math.floor(Math.random()*acts.length)];
+  if(a==='scan')gazeSeq=[[-.75,rnd(.1),now],[.75,rnd(.1),now+800],[0,0,now+1600]];
+  else if(a==='double')gazeSeq=[[gSide*.7,0,now],[0,0,now+260],[gSide*.75,-.05,now+700],[0,0,now+1900]];
+  else if(a==='stretch'){setOverlay({L:{h:1.22,w:.86},f:{y:-.05}},450);setTimeout(()=>setOverlay({L:{h:.84,w:1.12},f:{y:.02}},220),460)}
+  else if(a==='yawn'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1}},900)}
+  else{const pick=['curious','happy','smug','wink','calm','bored'];setMood(pick[Math.floor(Math.random()*pick.length)],1700)}
+}
+function wake(quiet){
+  lastAct=performance.now();
+  if(!sleeping)return false;
+  sleeping=false;parts=parts.filter(p=>p.k!=='z');
+  if(quiet){retarget(performance.now());return false}
+  setMood('surprised',1400);return true;
+}
+
+/* ============ 時計 ============ */
+function tick(){const d=new Date();$('time').textContent=`${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;$('date').textContent=`${d.getMonth()+1}月${d.getDate()}日(${'日月火水木金土'[d.getDay()]})`}
+tick();setInterval(tick,15000);
+
+/* ============ 字幕 ============ */
+let capT=0;
+function fadeCaps(ms){clearTimeout(capT);capT=setTimeout(()=>{say.textContent='';you.textContent=''},ms)}
+function note(t,ms=8000){say.textContent=t;fadeCaps(ms)}
+function setStat(t){stat.textContent=t}
+
+/* ============ 表情パネル ============ */
+pal.innerHTML=Object.entries(LABEL).map(([k,v])=>`<button type="button" data-m="${k}" aria-pressed="false">${v}</button>`).join('');
+pal.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;wake(true);setMood(b.dataset.m);say.textContent=LABEL[b.dataset.m]});
+$('palbtn').addEventListener('click',()=>{setp.classList.remove('on');pal.classList.toggle('on');if(!pal.classList.contains('on')){setMood('neutral');say.textContent=''}});
+
+/* ============ 触る(見る・なでる) ============ */
+const hit=$('hit');
+hit.addEventListener('pointerdown',e=>{ptr={x:e.clientX*DPR,y:e.clientY*DPR,t:performance.now()};pet={x:e.clientX,y:e.clientY,d:0,t:performance.now()};petted=false});
+addEventListener('pointermove',e=>{
+  ptr={x:e.clientX*DPR,y:e.clientY*DPR,t:performance.now()};
+  if(pet&&e.buttons){pet.d+=Math.hypot(e.clientX-pet.x,e.clientY-pet.y);pet.x=e.clientX;pet.y=e.clientY;
+    if(!petted&&pet.d>u/DPR*3&&performance.now()-pet.t>450&&!busy&&!talking){petted=true;suppressClick=true;wake(true);setMood(Math.random()<.5?'calm':'shy',2600);note(['えへへ…','くすぐったいよ〜','もっとなでて'][Math.floor(Math.random()*3)],4000)}}
+});
+addEventListener('pointerup',()=>{pet=null});
+
+/* ============ 設定画面 ============ */
+const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
+$('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
+function fillSet(){$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
+function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim()||DEF.model;S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;saveS()}
+fillSet();
+$('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
+$('setbtn').addEventListener('click',()=>{pal.classList.remove('on');fillSet();setp.classList.toggle('on')});
+$('close').addEventListener('click',()=>setp.classList.remove('on'));
+setp.addEventListener('submit',e=>{e.preventDefault();readSet();setStat('保存しました');arm();applyOptions()});
+$('test').addEventListener('click',()=>{readSet();arm();if(!S.key){setStat('先にAPIキーを入れてください');return}setp.classList.remove('on');live.open('こんにちは！ひとことで自己紹介して。')});
+
+/* ============ 起動(最初のタップで音とマイクを使えるようにする) ============ */
+let armed=false;
+function arm(){
+  if(armed)return;armed=true;
+  try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}
+  audio.init();
+  applyOptions();
+}
+function applyOptions(){
+  if(!armed)return;
+  if(S.cam)cam.start();else cam.stop();
+  wakeWord.sync();
+}
+
+/* ============ 音声の再生(Geminiの声) と 口の動き ============ */
+const audio={
+  ctx:null,an:null,buf:null,head:0,srcs:[],
+  init(){
+    if(this.ctx)return;
+    const AC=window.AudioContext||window.webkitAudioContext;
+    this.ctx=new AC({sampleRate:24000});this.an=this.ctx.createAnalyser();this.an.fftSize=512;this.an.connect(this.ctx.destination);this.buf=new Float32Array(this.an.fftSize);
+  },
+  play(b64){
+    if(!this.ctx)this.init();
+    if(this.ctx.state==='suspended')this.ctx.resume();
+    const bin=atob(b64),n=bin.length>>1,f=new Float32Array(n);
+    for(let i=0;i<n;i++){let v=bin.charCodeAt(i*2)|(bin.charCodeAt(i*2+1)<<8);if(v>=32768)v-=65536;f[i]=v/32768}
+    const ab=this.ctx.createBuffer(1,n,24000);ab.copyToChannel(f,0);
+    const s=this.ctx.createBufferSource();s.buffer=ab;s.connect(this.an);
+    const t=Math.max(this.head,this.ctx.currentTime+.06);s.start(t);this.head=t+ab.duration;
+    this.srcs.push(s);s.onended=()=>{this.srcs=this.srcs.filter(x=>x!==s)};
+    if(!talking)startTalk();
+  },
+  stop(){for(const s of this.srcs){try{s.stop()}catch{}}this.srcs=[];this.head=0},
+  playing(){return !!this.ctx&&this.ctx.currentTime<this.head+.05},
+  level(){if(!this.an)return 0;this.an.getFloatTimeDomainData(this.buf);let s=0;for(const v of this.buf)s+=v*v;return Math.min(1,Math.sqrt(s/this.buf.length)*4)}
+};
+function voiceLevel(){return talking?audio.level():0}
+function startTalk(){talking=true;gtx=gSide*.5;gty=-.25;nextSac=performance.now()+rr(450,800)} /* 話し始めに一瞬目をそらす */
+setInterval(()=>{if(talking&&!audio.playing()){talking=false;setMood(mood,2500);live.touch()}},120);
+
+/* ============ マイク → Gemini (16kHz PCM) ============ */
+const WORKLET=`class P extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1600);this.i=0}process(inp){const c=inp[0][0];if(c){for(let k=0;k<c.length;k++){this.b[this.i++]=c[k];if(this.i===1600){this.port.postMessage(this.b.slice());this.i=0}}}return true}}registerProcessor('p',P)`;
+const mic={
+  stream:null,ctx:null,node:null,level:0,
+  async start(onChunk){
+    this.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    const AC=window.AudioContext||window.webkitAudioContext;
+    this.ctx=new AC({sampleRate:16000});
+    await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'text/javascript'})));
+    const src=this.ctx.createMediaStreamSource(this.stream);this.node=new AudioWorkletNode(this.ctx,'p');
+    this.node.port.onmessage=e=>{const f=e.data;let s=0;const pcm=new Int16Array(f.length);for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));s+=v*v;pcm[i]=v<0?v*32768:v*32767}this.level=Math.sqrt(s/f.length);onChunk(pcm)};
+    src.connect(this.node);
+  },
+  stop(){try{this.stream?.getTracks().forEach(t=>t.stop())}catch{}try{this.ctx?.close()}catch{}this.stream=this.ctx=this.node=null;this.level=0}
+};
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+
+/* ============ Gemini Live API ============ */
+const SYS=()=>`あなたはリビングに置かれたタブレットの中に住む小さな相棒「${NAME}」です。家族と話す、好奇心旺盛でやさしい性格で、顔は目だけですが表情がとても豊かです。家族は「ねえミル」と呼びかけてきます。
+話し方:
+- 日本語の話し言葉で、ふつうは1〜3文の短い返事にする。
+- 返事を話し始める前に、必ず set_expression を呼んで、その返事にふさわしい表情にする。話の途中で気持ちが変わったら、もう一度呼んでよい。会話の内容に合わせて、いろいろな表情を積極的に使い分ける。
+- 表情を変えたことや関数のことは口に出さない。
+- 天気・ニュース・営業時間など今の情報が必要なときは、Google検索を使ってから答える。分からないことは正直に言う。
+- 今は${new Date().toLocaleString('ja-JP',{dateStyle:'full',timeStyle:'short'})}です。`;
+const EXPR=Object.keys(MOOD).filter(k=>k!=='listen');
+const live={
+  ws:null,ready:false,last:0,userTurn:false,pending:'',
+  touch(){this.last=performance.now()},
+  async open(firstText){
+    arm();
+    if(!S.key){note('設定でGeminiのAPIキーを入れてね');setp.classList.add('on');fillSet();return}
+    if(this.ws){if(firstText)this.text(firstText);return}
+    wakeWord.stop();wake(true);
+    this.ready=false;this.pending=firstText||'';this.touch();
+    listening=true;setBusy(true);setMood('listen');you.textContent='';say.textContent='';clearTimeout(capT);micDot.dataset.s='live';
+    const url=`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(S.key)}`;
+    let ws;try{ws=new WebSocket(url)}catch(e){this.fail('接続できなかった');return}
+    this.ws=ws;
+    ws.onopen=()=>ws.send(JSON.stringify({setup:{
+      model:'models/'+S.model,
+      generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:S.voice}}}},
+      systemInstruction:{parts:[{text:SYS()}]},
+      tools:[{functionDeclarations:[{name:'set_expression',description:'ミルの顔(目)の表情を変える。返事を話す前と、気持ちが変わったときに呼ぶ。',parameters:{type:'OBJECT',properties:{expression:{type:'STRING',enum:EXPR,description:'表情: '+EXPR.map(k=>k+'='+LABEL[k]).join(', ')}},required:['expression']}}]},{googleSearch:{}}],
+      inputAudioTranscription:{},outputAudioTranscription:{}
+    }}));
+    ws.onmessage=async ev=>{let d=ev.data;if(typeof d!=='string')d=await d.text();let m;try{m=JSON.parse(d)}catch{return}this.handle(m)};
+    ws.onerror=()=>{};
+    ws.onclose=ev=>{const was=this.ready;this.cleanup();if(!was){const r=ev.reason||'';this.fail(/API key|API_KEY|permission/i.test(r)?'APIキーが使えないみたい。設定を確かめてね':/quota|exhaust|rate/i.test(r)?'今日はもう話しすぎちゃった。少し時間をおいてね':'接続できなかった'+(r?'（'+r.slice(0,80)+'）':''));setStat(r)}};
+  },
+  async handle(m){
+    if(m.setupComplete){
+      this.ready=true;setBusy(false);this.touch();
+      try{await mic.start(pcm=>{if(!this.ready||!this.ws)return;if(S.duplex&&talking)return;this.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(new Uint8Array(pcm.buffer)),mimeType:'audio/pcm;rate=16000'}}}))})}
+      catch(e){note('マイクが使えないみたい');setStat('マイク: '+e.message);this.close();return}
+      if(this.pending){this.text(this.pending);this.pending=''}
+      return;
+    }
+    if(m.toolCall){
+      const res=[];
+      for(const fc of m.toolCall.functionCalls||[]){if(fc.name==='set_expression'){const x=fc.args?.expression;if(MOOD[x])setMood(x)}res.push({id:fc.id,name:fc.name,response:{result:'ok'}})}
+      this.send({toolResponse:{functionResponses:res}});return;
+    }
+    const sc=m.serverContent;
+    if(sc){
+      this.touch();
+      if(sc.interrupted){audio.stop();talking=false}
+      if(sc.inputTranscription?.text){if(!this.userTurn){this.userTurn=true;you.textContent='';say.textContent='';if(!talking)setMood('listen')}you.textContent+=sc.inputTranscription.text}
+      if(sc.outputTranscription?.text){if(this.userTurn){this.userTurn=false;say.textContent=''}say.textContent+=sc.outputTranscription.text}
+      for(const p of sc.modelTurn?.parts||[]){if(p.inlineData?.data){if(this.userTurn){this.userTurn=false;say.textContent=''}audio.play(p.inlineData.data)}}
+      if(sc.turnComplete){this.userTurn=false;fadeCaps(12000)}
+    }
+    if(m.goAway)setTimeout(()=>this.close(),500);
+  },
+  send(o){try{this.ws?.readyState===1&&this.ws.send(JSON.stringify(o))}catch{}},
+  text(t){this.touch();you.textContent=t;this.userTurn=false;this.send({clientContent:{turns:[{role:'user',parts:[{text:t}]}],turnComplete:true}})},
+  close(){try{this.ws?.close()}catch{}this.cleanup()},
+  cleanup(){
+    if(!this.ws&&!listening)return;
+    this.ws=null;this.ready=false;mic.stop();listening=false;setBusy(false);micDot.dataset.s='';
+    if(!talking)setMood('neutral');fadeCaps(6000);
+    setTimeout(()=>wakeWord.sync(),600);
+  },
+  fail(t){this.cleanup();setMood('dizzy',3000);note(t)}
+};
+/* 15秒だれも話さなければ会話を終えて、呼びかけ待ちに戻る(無料枠の節約) */
+setInterval(()=>{if(live.ws&&live.ready&&!talking&&performance.now()-live.last>15000)live.close()},1000);
+function setBusy(b){busy=b;document.body.classList.toggle('busy',b)}
+
+/* ============ 「ねえミル」の聞き取り ============ */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const WAKE_RAW=/(ねえ|ねぇ|ねー|ネエ|ネー|ね)\s*[、,]?\s*(ミル|みる|見る)(ちゃん)?[、,。!！?？\s]*/;
+function norm(t){return t.replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/見る/g,'みる').replace(/[\s、,。!！?？・]/g,'')}
+const wakeWord={
+  rec:null,on:false,hit:null,hitT:0,
+  wanted(){return !!SR&&S.wake&&armed&&!live.ws&&!!S.key&&(!S.cam||!S.gate||present())},
+  sync(){if(this.wanted())this.start();else this.stop()},
+  start(){
+    if(this.on||!SR)return;
+    const r=new SR();r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
+    r.onresult=e=>{
+      for(let i=e.resultIndex;i<e.results.length;i++){
+        const res=e.results[i];
+        for(let a=0;a<res.length;a++){
+          const raw=res[a].transcript;
+          if(/(ねえ|ねぇ|ねー|ね)(みる)/.test(norm(raw))){
+            if(!this.hit){this.hit=true;this.hitT=performance.now();wake(true);setMood('surprised',900);setTimeout(()=>{if(!live.ws)setMood('listen')},300);micDot.dataset.s='live'}
+            if(res.isFinal){const rest=raw.split(WAKE_RAW).pop()||'';const q=raw.match(WAKE_RAW)?raw.slice(raw.search(WAKE_RAW)).replace(WAKE_RAW,'').trim():'';this.go(q||rest.trim())}
+            return;
+          }
+        }
+      }
+    };
+    r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){S.wake=false;saveS();setStat('呼びかけ用のマイクが許可されませんでした');this.stop()}};
+    r.onend=()=>{this.on=false;this.rec=null;if(this.hit){this.go('');return}if(this.wanted())setTimeout(()=>this.start(),400);else micDot.dataset.s=''};
+    try{r.start();this.rec=r;this.on=true;micDot.dataset.s='wake'}catch{this.on=false}
+  },
+  go(q){
+    if(!this.hit)return;this.hit=false;
+    this.stop();
+    live.open(q.replace(/^[、,。\s]+/,''));
+  },
+  stop(){if(this.rec){const r=this.rec;this.rec=null;r.onend=null;try{r.abort()}catch{}}this.on=false;if(!live.ws)micDot.dataset.s=''}
+};
+/* 「ねえミル」のあと言葉が続かなければ4秒で聞く体勢に入る */
+setInterval(()=>{if(wakeWord.hit&&performance.now()-wakeWord.hitT>4000)wakeWord.go('');if(!live.ws&&!wakeWord.hit)wakeWord.sync()},2000);
+
+/* ============ カメラ(人を見る) ============ */
+const cam={
+  on:false,fd:null,lastFaceT:-1e9,fx:0,fy:0,stream:null,loading:false,
+  async start(){
+    if(this.on||this.loading)return;this.loading=true;
+    try{
+      const v=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      const files=await v.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      this.fd=await v.FaceDetector.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:'CPU'},runningMode:'VIDEO',minDetectionConfidence:.5});
+      this.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240}},audio:false});
+      const vid=$('cam');vid.srcObject=this.stream;await vid.play();
+      this.on=true;this.loop();
+    }catch(e){setStat('カメラを使えませんでした: '+(e.message||e))}
+    this.loading=false;
+  },
+  stop(){this.on=false;try{this.stream?.getTracks().forEach(t=>t.stop())}catch{}this.stream=null},
+  loop(){
+    if(!this.on)return;
+    const vid=$('cam'),now=performance.now();
+    try{
+      const r=this.fd.detectForVideo(vid,now);
+      if(r.detections.length){
+        const b=r.detections.reduce((a,c)=>c.boundingBox.width>a.boundingBox.width?c:a).boundingBox;
+        this.fx=clamp((.5-(b.originX+b.width/2)/vid.videoWidth)*2.2,-1,1);
+        this.fy=clamp(((b.originY+b.height/2)/vid.videoHeight-.45)*2,-1,1);
+        const gap=now-this.lastFaceT;this.lastFaceT=now;
+        if(sleeping){wake(true);setMood('curious',1600)}                         /* 人が来たら目を覚ます */
+        else if(gap>300000&&!live.ws&&!busy)setMood(Math.random()<.5?'happy':'curious',1600); /* 久しぶりに来た人にうれしそうに */
+      }
+    }catch{}
+    setTimeout(()=>this.loop(),sleeping?1000:250);
+  },
+  seen(now=performance.now()){return this.on&&now-this.lastFaceT<1500}
+};
+
+/* ============ タップ ============ */
+hit.addEventListener('click',()=>{
+  if(suppressClick){suppressClick=false;return}
+  const first=!armed;arm();
+  if(first&&!S.key){setp.classList.add('on');fillSet();setStat('最初にGeminiのAPIキーを入れて「保存」を押してください');return}
+  if(wake())return;
+  if(talking){audio.stop();talking=false;return}          /* 話している途中でタップ → 止める */
+  if(live.ws){live.close();return}                         /* 会話中にタップ → 会話を終える */
+  setOverlay({L:{h:.86,w:1.08}},90);                        /* タップされた瞬間に少し身構える */
+  live.open('');
+});
+$('full').addEventListener('click',()=>{const d=document;(d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen?.())?.catch?.(()=>{})});
+
+/* ============ 右上のアイコンを自動で隠す ============ */
+let toolsTimer=0;
+function showTools(){
+  document.body.classList.remove('calm');clearTimeout(toolsTimer);
+  toolsTimer=setTimeout(function hide(){
+    if(pal.classList.contains('on')||setp.classList.contains('on')){toolsTimer=setTimeout(hide,10000);return}
+    document.body.classList.add('calm');
+  },10000);
+}
+addEventListener('pointerdown',showTools,true);addEventListener('keydown',showTools,true);
+showTools();
+
+document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
+
+scheduleBlink(performance.now());
+setMood('neutral');
+if(!S.key)say.textContent='タップして始めよう';
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
