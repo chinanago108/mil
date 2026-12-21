@@ -90,7 +90,7 @@ body.busy #ring{opacity:1}
     <label class="c"><input id="optGate" type="checkbox">カメラに人が映っているときだけ呼びかけを待つ</label>
     <label class="c"><input id="optCam" type="checkbox">カメラで人を見る（目が追いかける・人が来ると起きる）</label>
     <label class="c"><input id="optDuplex" type="checkbox">ミルが話している間はマイクを止める（自分の声に反応しないように）</label>
-    <label class="f">モデル名（提供終了したときだけ変える）
+    <label class="f">モデル名（空欄なら使えるものを自動で選ぶ）
       <input id="model" type="text" spellcheck="false">
     </label>
     <div class="row"><button type="submit" class="btn">保存</button><button type="button" id="test" class="btn sub">試しに話す</button><button type="button" id="close" class="btn sub">閉じる</button></div>
@@ -162,9 +162,10 @@ let ptr={x:0,y:0,t:-1e9},pet=null,petted=false,suppressClick=false;
 let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle=performance.now()+15000;
 
 /* 設定(このブラウザにだけ保存) */
-const DEF={key:'',voice:'Leda',model:'gemini-2.5-flash-native-audio-preview-12-2025',wake:true,cam:true,gate:true,duplex:true};
+const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
+if(S.model==='gemini-2.5-flash-native-audio-preview-12-2025')S.model=''; /* 旧初期値は自動選択に戻す */
 function saveS(){try{localStorage.setItem('mil-gemini',JSON.stringify(S))}catch{}}
 /* ============ 表情 ============ */
 function pose(m){
@@ -456,7 +457,7 @@ addEventListener('pointerup',()=>{pet=null});
 const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
 $('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
 function fillSet(){$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
-function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim()||DEF.model;S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;saveS()}
+function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;saveS()}
 fillSet();
 $('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
 $('setbtn').addEventListener('click',()=>{pal.classList.remove('on');fillSet();setp.classList.toggle('on')});
@@ -534,6 +535,42 @@ const EXPR=Object.keys(MOOD).filter(k=>k!=='listen');
 const live={
   ws:null,ready:false,last:0,userTurn:false,pending:'',
   touch(){this.last=performance.now()},
+  /* 使えるモデルを自動で探す(モデル名が変わっても動くように) */
+  async candidates(){
+    const PREF=['gemini-3.8-live','gemini-4-live','gemini-3.1-flash-live-preview','gemini-2.5-flash-native-audio-latest','gemini-2.5-flash-native-audio-preview-12-2025'];
+    let avail=null;
+    try{
+      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(S.key)}`);
+      const j=await r.json();
+      if(j.error)throw new Error('KEY:'+(j.error.message||j.error.status));
+      avail=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('bidiGenerateContent')).map(m=>m.name.replace(/^models\//,'')).filter(n=>!/translate|transcribe|robotics|thinking/i.test(n));
+    }catch(e){if(String(e.message).startsWith('KEY:'))throw e}
+    let order=avail&&avail.length?[...PREF.filter(p=>avail.includes(p)),...avail.filter(a=>!PREF.includes(a))]:PREF;
+    if(S.model){order=[S.model,...order.filter(x=>x!==S.model)]}
+    return order.slice(0,4).flatMap(m=>[{model:m,search:true},{model:m,search:false}]);
+  },
+  connect(c){
+    return new Promise((resolve,reject)=>{
+      const url=`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(S.key)}`;
+      let ws,done=false;try{ws=new WebSocket(url)}catch(e){reject('WebSocketを開けない');return}
+      this.ws=ws;
+      const tools=[{functionDeclarations:[{name:'set_expression',description:'ミルの顔(目)の表情を変える。返事を話す前と、気持ちが変わったときに呼ぶ。',parameters:{type:'OBJECT',properties:{expression:{type:'STRING',enum:EXPR,description:'表情: '+EXPR.map(k=>k+'='+LABEL[k]).join(', ')}},required:['expression']}}]}];
+      if(c.search)tools.push({googleSearch:{}});
+      ws.onopen=()=>ws.send(JSON.stringify({setup:{
+        model:'models/'+c.model,
+        generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:S.voice}}}},
+        systemInstruction:{parts:[{text:SYS()}]},
+        tools,
+        inputAudioTranscription:{},outputAudioTranscription:{}
+      }}));
+      ws.onmessage=async ev=>{let d=ev.data;if(typeof d!=='string')d=await d.text();let m;try{m=JSON.parse(d)}catch{return}
+        if(m.setupComplete&&!done){done=true;resolve();return}
+        this.handle(m)};
+      ws.onerror=()=>{};
+      ws.onclose=ev=>{if(!done){done=true;if(this.ws===ws)this.ws=null;reject((ev.reason||'')+' [code '+ev.code+']');return}if(this.ws===ws)this.cleanup()};
+      setTimeout(()=>{if(!done){done=true;try{ws.close()}catch{}reject('時間切れ')}},12000);
+    });
+  },
   async open(firstText){
     arm();
     if(!S.key){note('設定でGeminiのAPIキーを入れてね');setp.classList.add('on');fillSet();return}
@@ -541,28 +578,28 @@ const live={
     wakeWord.stop();wake(true);
     this.ready=false;this.pending=firstText||'';this.touch();
     listening=true;setBusy(true);setMood('listen');you.textContent='';say.textContent='';clearTimeout(capT);micDot.dataset.s='live';
-    const url=`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(S.key)}`;
-    let ws;try{ws=new WebSocket(url)}catch(e){this.fail('接続できなかった');return}
-    this.ws=ws;
-    ws.onopen=()=>ws.send(JSON.stringify({setup:{
-      model:'models/'+S.model,
-      generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:S.voice}}}},
-      systemInstruction:{parts:[{text:SYS()}]},
-      tools:[{functionDeclarations:[{name:'set_expression',description:'ミルの顔(目)の表情を変える。返事を話す前と、気持ちが変わったときに呼ぶ。',parameters:{type:'OBJECT',properties:{expression:{type:'STRING',enum:EXPR,description:'表情: '+EXPR.map(k=>k+'='+LABEL[k]).join(', ')}},required:['expression']}}]},{googleSearch:{}}],
-      inputAudioTranscription:{},outputAudioTranscription:{}
-    }}));
-    ws.onmessage=async ev=>{let d=ev.data;if(typeof d!=='string')d=await d.text();let m;try{m=JSON.parse(d)}catch{return}this.handle(m)};
-    ws.onerror=()=>{};
-    ws.onclose=ev=>{const was=this.ready;this.cleanup();if(!was){const r=ev.reason||'';this.fail(/API key|API_KEY|permission/i.test(r)?'APIキーが使えないみたい。設定を確かめてね':/quota|exhaust|rate/i.test(r)?'今日はもう話しすぎちゃった。少し時間をおいてね':'接続できなかった'+(r?'（'+r.slice(0,80)+'）':''));setStat(r)}};
+    let cands,last='';
+    try{cands=await this.candidates()}catch(e){this.fail('APIキーが使えないみたい。設定を確かめてね');setStat('キーの確認で失敗: '+String(e.message).slice(4,200));return}
+    for(const c of cands){
+      try{
+        await this.connect(c);
+        if(S.model!==c.model){S.model=c.model;saveS()}
+        setStat('接続できました（モデル: '+c.model+(c.search?'、検索あり':'、検索なし')+'）');
+        break;
+      }catch(r){
+        last=c.model+': '+r;
+        if(!listening)return;
+        if(/API key|API_KEY/i.test(r)){this.fail('APIキーが使えないみたい。設定を確かめてね');setStat(last);return}
+        if(S.model===c.model&&!c.search){S.model='';saveS()}
+      }
+    }
+    if(!this.ws){this.fail(/quota|exhaust|RESOURCE/i.test(last)?'今日はもう話しすぎちゃった。少し時間をおいてね':'接続できなかった');setStat('接続に失敗: '+last.slice(0,300));return}
+    this.ready=true;setBusy(false);this.touch();
+    try{await mic.start(pcm=>{if(!this.ready||!this.ws)return;if(S.duplex&&talking)return;this.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(new Uint8Array(pcm.buffer)),mimeType:'audio/pcm;rate=16000'}}}))})}
+    catch(e){note('マイクが使えないみたい');setStat('マイク: '+e.message);this.close();return}
+    if(this.pending){this.text(this.pending);this.pending=''}
   },
   async handle(m){
-    if(m.setupComplete){
-      this.ready=true;setBusy(false);this.touch();
-      try{await mic.start(pcm=>{if(!this.ready||!this.ws)return;if(S.duplex&&talking)return;this.ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(new Uint8Array(pcm.buffer)),mimeType:'audio/pcm;rate=16000'}}}))})}
-      catch(e){note('マイクが使えないみたい');setStat('マイク: '+e.message);this.close();return}
-      if(this.pending){this.text(this.pending);this.pending=''}
-      return;
-    }
     if(m.toolCall){
       const res=[];
       for(const fc of m.toolCall.functionCalls||[]){if(fc.name==='set_expression'){const x=fc.args?.expression;if(MOOD[x])setMood(x)}res.push({id:fc.id,name:fc.name,response:{result:'ok'}})}
@@ -674,7 +711,7 @@ hit.addEventListener('click',()=>{
   if(first&&!S.key){setp.classList.add('on');fillSet();setStat('最初にGeminiのAPIキーを入れて「保存」を押してください');return}
   if(wake())return;
   if(talking){audio.stop();talking=false;return}          /* 話している途中でタップ → 止める */
-  if(live.ws){live.close();return}                         /* 会話中にタップ → 会話を終える */
+  if(live.ws||listening){live.close();return}             /* 会話中・接続中にタップ → 会話を終える */
   setOverlay({L:{h:.86,w:1.08}},90);                        /* タップされた瞬間に少し身構える */
   live.open('');
 });
