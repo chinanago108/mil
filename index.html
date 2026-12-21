@@ -545,7 +545,8 @@ const mic={
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 
 /* ============ Gemini Live API ============ */
-const SYS=()=>`あなたはリビングに置かれたタブレットの中に住む小さな相棒「${NAME}」です。家族と話す、好奇心旺盛でやさしい性格で、顔は目だけですが表情がとても豊かです。家族は「ねえミル」と呼びかけてきます。
+const SYS=()=>`RESPOND IN JAPANESE. YOU MUST RESPOND UNMISTAKABLY IN JAPANESE.
+あなたはリビングに置かれたタブレットの中に住む小さな相棒「${NAME}」です。家族と話す、好奇心旺盛でやさしい性格で、顔は目だけですが表情がとても豊かです。家族は「ねえミル」と呼びかけてきます。
 話し方:
 - 日本語の話し言葉で、ふつうは1〜3文の短い返事にする。
 - 返事を話し始める前に、必ず set_expression を呼んで、その返事にふさわしい表情にする。話の途中で気持ちが変わったら、もう一度呼んでよい。会話の内容に合わせて、いろいろな表情を積極的に使い分ける。
@@ -555,10 +556,12 @@ const SYS=()=>`あなたはリビングに置かれたタブレットの中に�
 - 「いないいないばあ」や「あっち向いてホイ」で遊ぼうと言われたら、ひとことだけ返事をしてから start_game を呼ぶ。
 - ${relationPrompt()}
 - ${memPrompt()}
-- 今は${new Date().toLocaleString('ja-JP',{dateStyle:'full',timeStyle:'short'})}です。`;
+- 今は${new Date().toLocaleString('ja-JP',{dateStyle:'full',timeStyle:'short'})}です。
+- 必ず日本語だけで話す。相手の言葉が聞き取りにくいときや、テレビの音などで別の言語が聞こえたときも、英語など他の言語では絶対に話さず、日本語で聞き返す。
+RESPOND IN JAPANESE. YOU MUST RESPOND UNMISTAKABLY IN JAPANESE.`;
 const EXPR=Object.keys(MOOD).filter(k=>k!=='listen');
 const live={
-  ws:null,ready:false,last:0,userTurn:false,pending:'',
+  ws:null,ready:false,last:0,userTurn:false,pending:'',turnDone:true,outText:'',
   touch(){this.last=performance.now()},
   /* 使えるモデルを自動で探す(モデル名が変わっても動くように) */
   async candidates(){
@@ -645,9 +648,15 @@ const live={
       this.touch();
       if(sc.interrupted){audio.stop();talking=false}
       if(sc.inputTranscription?.text){if(!this.userTurn){this.userTurn=true;you.textContent='';say.textContent='';if(!talking)setMood('listen')}you.textContent+=sc.inputTranscription.text}
-      if(sc.outputTranscription?.text){if(this.userTurn){this.userTurn=false;say.textContent=''}say.textContent+=sc.outputTranscription.text}
-      for(const p of sc.modelTurn?.parts||[]){if(p.inlineData?.data){if(this.userTurn){this.userTurn=false;say.textContent=''}audio.play(p.inlineData.data)}}
-      if(sc.turnComplete){this.userTurn=false;fadeCaps(12000)}
+      if(sc.outputTranscription?.text){if(this.userTurn){this.userTurn=false;say.textContent=''}this.turnDone=false;this.outText+=sc.outputTranscription.text;say.textContent+=sc.outputTranscription.text}
+      for(const p of sc.modelTurn?.parts||[]){if(p.inlineData?.data){if(this.userTurn){this.userTurn=false;say.textContent=''}this.turnDone=false;audio.play(p.inlineData.data)}}
+      if(sc.turnComplete){
+        this.userTurn=false;this.turnDone=true;fadeCaps(12000);
+        /* 日本語以外で話してしまったら、次から日本語に戻るようそっと注意する(返事はさせない) */
+        const t=this.outText.replace(/[\s\d.,!?、。！？…ー〜()（）「」]/g,'');
+        if(t.length>12&&!/[\u3040-\u30ff\u4e00-\u9fff]/.test(t))this.send({clientContent:{turns:[{role:'user',parts:[{text:'（システムからの注意：さっきの返事は日本語ではありませんでした。ここからは必ず日本語だけで話してください。）'}]}],turnComplete:false}});
+        this.outText='';
+      }
     }
     if(m.goAway)setTimeout(()=>this.close(),500);
   },
@@ -672,7 +681,7 @@ const WAKE_RAW=/(ねえ|ねぇ|ねー|ネエ|ネー|ね)\s*[、,]?\s*(ミル|み
 function norm(t){return t.replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/見る/g,'みる').replace(/[\s、,。!！?？・]/g,'')}
 const wakeWord={
   rec:null,on:false,hit:null,hitT:0,
-  wanted(){return !!SR&&S.wake&&armed&&!live.ws&&!!S.key&&(!S.cam||!S.gate||present())},
+  wanted(){return !!SR&&S.wake&&armed&&!live.ws&&!game.mode&&!!S.key&&(!S.cam||!S.gate||present())},
   sync(){if(this.wanted())this.start();else this.stop()},
   start(){
     if(this.on||!SR)return;
@@ -919,55 +928,76 @@ function peekTick(found,big,now){
     }
   }
 }
+/* ゲーム中の声(端末の読み上げ機能・無料) */
+function speak2(t,{rate=1.1,pitch=1.45}={}){
+  return new Promise(res=>{
+    if(!window.speechSynthesis||!S.sound){res();return}
+    const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';
+    const v=speechSynthesis.getVoices().find(v=>/^ja/i.test(v.lang));if(v)u.voice=v;
+    u.rate=rate;u.pitch=pitch;let done=false;const fin=()=>{if(!done){done=true;res()}};
+    u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(1500,t.length*280));
+    speechSynthesis.speak(u);
+  });
+}
+const DIRJA={left:'ひだり',right:'みぎ',up:'うえ',down:'した'};
 const game={
   mode:null,
   start(g){
     if(!S.cam||!cam.on){note('カメラをオンにすると遊べるよ',5000);return}
-    wake(true);
-    if(g==='peekaboo'){setMood('excited',2500);chirp('happy');note('いないいない…ってしてみて！',6000);return}
+    wake(true);wakeWord.stop();
+    if(g==='peekaboo'){setMood('excited',2500);chirp('happy');note('いないいない…ってしてみて！',6000);speak2('いないいない、ってしてみて！');return}
     if(g==='acchimuite'&&!this.mode)this.acchi();
   },
+  stop(){if(!this.mode)return;this.mode=null;try{speechSynthesis.cancel()}catch{}arrow=null;gazeOverride=null;setMood('neutral');note('またあそぼうね',3000)},
   wait(ms){return new Promise(r=>setTimeout(r,ms))},
+  async line(t,ms=0){say.textContent=t;clearTimeout(capT);await speak2(t);if(ms)await this.wait(ms)},
   async acchi(){
-    this.mode='acchi';let me=0,you=0,r=0,tries=0;
-    note('あっち向いてホイ、3回勝負！',3000);setMood('determined');chirp('happy');await this.wait(2200);
+    this.mode='acchi';let dodged=0,r=0,tries=0;
+    setMood('determined');chirp('happy');
+    /* ルール説明 */
+    await this.line('あっち向いてホイをしよう！');if(!this.mode)return;
+    await this.line('ミルが「ホイ！」で矢印を出すよ。');if(!this.mode)return;
+    await this.line('矢印と同じ方向に顔を向けたら負け。ちがう方向を向いてよけてね！');if(!this.mode)return;
+    await this.line('3回勝負。いくよ！',400);
     while(r<3&&tries<6&&this.mode){
       tries++;
-      say.textContent='あっち…';chirp('pop');setMood('determined');gazeOverride={x:0,y:0,until:performance.now()+2500};
-      const base={yaw:0,pitch:0,n:0},t0=performance.now();
-      while(performance.now()-t0<1100){if(cam.seen()&&performance.now()-cam.poseT<300){base.yaw+=cam.yaw;base.pitch+=cam.pitch;base.n++}await this.wait(80)}
-      say.textContent='むいて…';chirp('pop');await this.wait(rr(500,900));
-      if(!base.n||!cam.seen()){note('顔が見えないよ〜。カメラの前に来てね',2500);await this.wait(2500);continue}
+      setMood('determined');gazeOverride={x:0,y:0,until:performance.now()+4000};
+      if(!cam.seen()){await this.line('顔が見えないよ。カメラの前に来てね',1500);continue}
+      /* 「あっちむいて」の間に、今の顔の向きを測っておく */
+      const base={yaw:0,pitch:0,n:0};let measuring=true;
+      (async()=>{while(measuring){if(cam.seen()&&performance.now()-cam.poseT<300){base.yaw+=cam.yaw;base.pitch+=cam.pitch;base.n++}await this.wait(80)}})();
+      chirp('pop');await this.line('あっち、むいて…');measuring=false;if(!this.mode)break;
+      if(!base.n){await this.line('顔が見えなかった。もう一回！',800);continue}
       base.yaw/=base.n;base.pitch/=base.n;
       const dir=['left','right','up','down'][Math.floor(Math.random()*4)];
-      say.textContent='ホイ！';chirp('surprise');
-      arrow={dir,until:performance.now()+1500};
-      gazeOverride={x:dir==='left'?-1:dir==='right'?1:0,y:dir==='up'?-1:dir==='down'?1:0,until:performance.now()+1500};
+      arrow={dir,until:performance.now()+1600};
+      gazeOverride={x:dir==='left'?-1:dir==='right'?1:0,y:dir==='up'?-1:dir==='down'?1:0,until:performance.now()+1600};
+      say.textContent='ホイ！';chirp('surprise');speak2('ホイ！',{rate:1.3,pitch:1.6});
       let best='none',score=0;const t1=performance.now();
-      while(performance.now()-t1<1000){
+      while(performance.now()-t1<1100){
         if(performance.now()-cam.poseT<300){
           const dy=cam.yaw-base.yaw,dp=cam.pitch-base.pitch,sy=Math.abs(dy)/.15,sp=Math.abs(dp)/.12;
           if(Math.max(sy,sp)>1&&Math.max(sy,sp)>score){score=Math.max(sy,sp);best=sy>=sp?(dy>0?'left':'right'):(dp<0?'up':'down')}
         }
         await this.wait(60);
       }
-      if(best==='none'){note('顔を動かしてね〜',2000);setMood('confused',1800);await this.wait(2200);continue}
+      if(!this.mode)break;
+      if(best==='none'){setMood('confused',1800);await this.line('顔が動いてなかったよ。「ホイ！」で顔を向けてね',600);continue}
       r++;
-      if(best===dir){me++;setMood('smug',1800);chirp('win');note('ミルの勝ち！',2000)}
-      else{you++;setMood('pout',1800);chirp('lose');note('やられた〜！',2000)}
-      await this.wait(2300);
+      if(best===dir){setMood('smug',2000);chirp('win');await this.line(`矢印は${DIRJA[dir]}。${DIRJA[best]}を向いちゃったね、ミルの勝ち！`,700)}
+      else{dodged++;setMood('pout',2000);chirp('lose');await this.line(`矢印は${DIRJA[dir]}。${DIRJA[best]}を向いてよけた！やられた〜`,700)}
     }
     if(this.mode){
-      if(you>me){setMood('cry',2600);note(`${you}対${me}で負けちゃった…つぎは勝つ！`,5000)}
-      else if(me>you){setMood('laugh',2600);chirp('giggle');note(`${me}対${you}でミルの勝ち！`,5000)}
-      else{setMood('happy',2600);note('引き分け！いい勝負だったね',5000)}
-      addAff(3,'game',120000);
+      if(dodged>=2){setMood('cry',2600);await this.line(`${r}回中${dodged}回よけられた…きみの勝ち！つぎは負けないよ`)}
+      else{setMood('laugh',2600);chirp('giggle');await this.line(`${r}回中${dodged}回しかよけられなかったね。ミルの勝ち！`)}
+      addAff(3,'game',120000);fadeCaps(5000);
     }
-    this.mode=null;
+    this.mode=null;arrow=null;
   }
 };
 let pendingGame=null;
-setInterval(()=>{if(pendingGame&&!talking&&(!live.ws||performance.now()-live.last>1500)){const g=pendingGame;pendingGame=null;if(live.ws)live.close();setTimeout(()=>game.start(g),400)}},300);
+/* 会話から遊びに移るときは、ミルが話し終わるのを待ってから会話を閉じる(声が途中で切れないように) */
+setInterval(()=>{if(pendingGame&&!talking&&(!live.ws||(live.turnDone&&performance.now()-live.last>900))){const g=pendingGame;pendingGame=null;if(live.ws)live.close();setTimeout(()=>game.start(g),500)}},300);
 
 $('memList').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;PS.mem.splice(+b.dataset.i,1);savePS();drawMem()});
 $('memClear').addEventListener('click',()=>{if(PS.mem.length&&confirm(NAME+'が覚えていることを全部消しますか？')){PS.mem=[];savePS();drawMem()}});
@@ -979,6 +1009,7 @@ hit.addEventListener('click',()=>{
   const first=!armed;arm();
   if(first&&!S.key){setp.classList.add('on');fillSet();setStat('最初にGeminiのAPIキーを入れて「保存」を押してください');return}
   if(wake())return;
+  if(game.mode){game.stop();return}                         /* 遊びの途中でタップ → やめる */
   if(talking){audio.stop();talking=false;return}          /* 話している途中でタップ → 止める */
   if(live.ws||listening){live.close();return}             /* 会話中・接続中にタップ → 会話を終える */
   setOverlay({L:{h:.86,w:1.08}},90);                        /* タップされた瞬間に少し身構える */
