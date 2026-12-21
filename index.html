@@ -70,6 +70,11 @@ body.busy #ring{opacity:1}
 #set .btn.sub{background:#ffffff14;color:var(--ink);border:1px solid #ffffff26}
 #set small,#stat{color:var(--dim);font-size:13px;line-height:1.5}
 #stat{min-height:1.5em}
+#petStat{font-size:15px}
+#memList{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#memList li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 6px 6px 12px;border-radius:12px;background:#ffffff0a;font-size:15px}
+#memList li.none{color:var(--dim);background:none;padding-left:0}
+#memList button{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #ffffff26;background:none;flex:none}
 #set a{color:var(--eye)}
 #you{font-size:clamp(14px,2.2vmin,18px);color:var(--dim);min-height:1.5em;text-align:center;max-width:70ch}
 #say{font-size:clamp(17px,3vmin,26px);font-weight:500;text-align:center;max-width:36ch;min-height:1.55em;text-wrap:pretty}
@@ -90,10 +95,16 @@ body.busy #ring{opacity:1}
     <label class="c"><input id="optGate" type="checkbox">カメラに人が映っているときだけ呼びかけを待つ</label>
     <label class="c"><input id="optCam" type="checkbox">カメラで人を見る（目が追いかける・人が来ると起きる）</label>
     <label class="c"><input id="optDuplex" type="checkbox">ミルが話している間はマイクを止める（自分の声に反応しないように）</label>
+    <label class="c"><input id="optSound" type="checkbox">鳴き声を出す（夜は小さめ）</label>
     <label class="f">モデル名（空欄なら使えるものを自動で選ぶ）
       <input id="model" type="text" spellcheck="false">
     </label>
     <small id="cur"></small>
+    <h2>ミルとの思い出</h2>
+    <div id="petStat"></div>
+    <small>ミルが覚えていること（このタブレットの中にだけ保存されます）</small>
+    <ul id="memList"></ul>
+    <div class="row"><button type="button" id="memClear" class="btn sub">ぜんぶ忘れさせる</button></div>
     <div class="row"><button type="submit" class="btn">保存</button><button type="button" id="test" class="btn sub">試しに話す</button><button type="button" id="close" class="btn sub">閉じる</button></div>
     <div id="stat" aria-live="polite"></div>
   </form>
@@ -163,7 +174,7 @@ let ptr={x:0,y:0,t:-1e9},pet=null,petted=false,suppressClick=false;
 let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle=performance.now()+15000;
 
 /* 設定(このブラウザにだけ保存) */
-const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true};
+const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
 if(S.model==='gemini-2.5-flash-native-audio-preview-12-2025')S.model=''; /* 旧初期値は自動選択に戻す */
@@ -213,6 +224,7 @@ function pickGaze(mode){
   }
 }
 function updateGaze(now){
+  if(gazeOverride&&now<gazeOverride.until){gtx=gazeOverride.x;gty=gazeOverride.y;return} /* 虫やゲームの矢印を見る */
   const M=MOOD[mood];
   if(now-ptr.t<1800&&!busy){gtx=Math.max(-1,Math.min(1,(ptr.x-W/2)/(W*.38)));gty=Math.max(-1,Math.min(1,(ptr.y-H*.46)/(H*.38)));return}
   if(gazeSeq.length&&now>=gazeSeq[0][2]){const [x,y]=gazeSeq.shift();saccade(x,y);nextSac=now+1e9;if(!gazeSeq.length)nextSac=now+900;return}
@@ -385,6 +397,7 @@ function frame(now){
   if(deco.q>.02){ctx.save();ctx.globalAlpha*=deco.q;ctx.fillStyle=EYE;ctx.font=`700 ${.7*u}px "Zen Maru Gothic",sans-serif`;ctx.textAlign='center';ctx.translate(ex+.95*u,-1.05*u+Math.sin(t*3)*.05*u);ctx.rotate(.2+Math.sin(t*2)*.1);ctx.fillText('?',0,0);ctx.restore()}
   if(deco.anger>.02){ctx.save();ctx.globalAlpha*=deco.anger;ctx.strokeStyle=RED;ctx.lineCap='round';ctx.translate(-(ex+.85*u),-.95*u);const s=(1+.12*Math.sin(t*10))*.22*u;ctx.scale(s,s);ctx.lineWidth=.3;for(let r=0;r<4;r++){ctx.rotate(Math.PI/2);ctx.beginPath();ctx.moveTo(.35,-1);ctx.quadraticCurveTo(.35,-.35,1,-.35);ctx.stroke()}ctx.restore()}
   drawParts(dt,t);
+  petDraw(dt,t);
   idleTick(now);
   schedule(now);
 }
@@ -394,7 +407,7 @@ function frame(now){
 /* ============ 省エネモード ============ */
 function isNight(){const h=new Date().getHours();return h>=22||h<6}
 function fps(now){
-  if(talking||listening||busy||live.ws||pal.classList.contains('on')||setp.classList.contains('on')||now-ptr.t<3000||now-lastAct<20000)return 60;
+  if(talking||listening||busy||live.ws||game.mode||bugE||pal.classList.contains('on')||setp.classList.contains('on')||now-ptr.t<3000||now-lastAct<20000)return 60;
   if(sleeping)return isNight()?6:10;
   return 24;
 }
@@ -413,20 +426,24 @@ function idleTick(now){
   if(mood!=='neutral'||now<nextIdle)return;
   nextIdle=now+rr(12000,28000);
   const late=isNight();
-  const acts=['scan','stretch','blip','double','blip'];if(late)acts.push('yawn','yawn');
+  const acts=['scan','stretch','blip','blip','double','bug','bug','hum','hiccup','sneeze'];if(late)acts.push('yawn','yawn');
   const a=acts[Math.floor(Math.random()*acts.length)];
   if(a==='scan')gazeSeq=[[-.75,rnd(.1),now],[.75,rnd(.1),now+800],[0,0,now+1600]];
   else if(a==='double')gazeSeq=[[gSide*.7,0,now],[0,0,now+260],[gSide*.75,-.05,now+700],[0,0,now+1900]];
   else if(a==='stretch'){setOverlay({L:{h:1.22,w:.86},f:{y:-.05}},450);setTimeout(()=>setOverlay({L:{h:.84,w:1.12},f:{y:.02}},220),460)}
   else if(a==='yawn'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1}},900)}
-  else{const pick=['curious','happy','smug','wink','calm','bored'];setMood(pick[Math.floor(Math.random()*pick.length)],1700)}
+  else if(a==='bug')spawnBug();
+  else if(a==='hum')hum();
+  else if(a==='hiccup')hiccup(2+Math.floor(Math.random()*2));
+  else if(a==='sneeze')sneeze();
+  else{const pick=[['curious','bored','shy'],['curious','happy','wink','smug','bored'],['curious','happy','wink','smug','love','calm'],['happy','wink','smug','love','calm','kirakira']][level()];setMood(pick[Math.floor(Math.random()*pick.length)],1700)} /* なかよし度で増えるしぐさ */
 }
 function wake(quiet){
   lastAct=performance.now();
   if(!sleeping)return false;
   sleeping=false;parts=parts.filter(p=>p.k!=='z');
   if(quiet){retarget(performance.now());return false}
-  setMood('surprised',1400);return true;
+  setMood('surprised',1400);chirp('wake');return true;
 }
 
 /* ============ 時計 ============ */
@@ -441,7 +458,8 @@ function setStat(t){stat.textContent=t}
 
 /* ============ 表情パネル ============ */
 pal.innerHTML=Object.entries(LABEL).map(([k,v])=>`<button type="button" data-m="${k}" aria-pressed="false">${v}</button>`).join('');
-pal.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;wake(true);setMood(b.dataset.m);say.textContent=LABEL[b.dataset.m]});
+pal.insertAdjacentHTML('beforeend','<button type="button" data-g="peekaboo">▶ いないいないばあ</button><button type="button" data-g="acchimuite">▶ あっち向いてホイ</button>');
+pal.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.g){pal.classList.remove('on');setMood('neutral');game.start(b.dataset.g);return}wake(true);setMood(b.dataset.m);say.textContent=LABEL[b.dataset.m];chirp('pop')});
 $('palbtn').addEventListener('click',()=>{setp.classList.remove('on');pal.classList.toggle('on');if(!pal.classList.contains('on')){setMood('neutral');say.textContent=''}});
 
 /* ============ 触る(見る・なでる) ============ */
@@ -450,7 +468,9 @@ hit.addEventListener('pointerdown',e=>{ptr={x:e.clientX*DPR,y:e.clientY*DPR,t:pe
 addEventListener('pointermove',e=>{
   ptr={x:e.clientX*DPR,y:e.clientY*DPR,t:performance.now()};
   if(pet&&e.buttons){pet.d+=Math.hypot(e.clientX-pet.x,e.clientY-pet.y);pet.x=e.clientX;pet.y=e.clientY;
-    if(!petted&&pet.d>u/DPR*3&&performance.now()-pet.t>450&&!busy&&!talking){petted=true;suppressClick=true;wake(true);setMood(Math.random()<.5?'calm':'shy',2600);note(['えへへ…','くすぐったいよ〜','もっとなでて'][Math.floor(Math.random()*3)],4000)}}
+    if(!petted&&pet.d>u/DPR*3&&performance.now()-pet.t>450&&!busy&&!talking){petted=true;suppressClick=true;wake(true);const l=level();
+      setMood([['shy'],['calm','shy'],['love','calm','shy'],['love','calm','laugh']][l][Math.floor(Math.random()*(l+1))]||'shy',2600);chirp(l>=2&&Math.random()<.5?'giggle':'purr');
+      note([['…え、えへへ','ちょっと照れる…'],['えへへ…','くすぐったいよ〜'],['もっとなでて〜','ごきげん！'],['だいすき！','ずっとなでてて〜']][l][Math.floor(Math.random()*2)],4000);addAff(1,'pet',30000);seenNow()}}
 });
 addEventListener('pointerup',()=>{pet=null});
 
@@ -458,9 +478,8 @@ addEventListener('pointerup',()=>{pet=null});
 const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
 $('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
 function showCur(){$('cur').textContent=S.model?'今つながっているモデル: '+S.model+(S.search===false?'（検索なし）':''):'まだ接続していません'}
-function fillSet(){showCur();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
-function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;saveS()}
-fillSet();
+function fillSet(){showCur();$('optSound').checked=S.sound;$('petStat').textContent=petStatText();drawMem();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
+function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;S.sound=$('optSound').checked;saveS()}
 $('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
 $('setbtn').addEventListener('click',()=>{pal.classList.remove('on');fillSet();setp.classList.toggle('on')});
 $('close').addEventListener('click',()=>setp.classList.remove('on'));
@@ -531,7 +550,11 @@ const SYS=()=>`あなたはリビングに置かれたタブレットの中に�
 - 日本語の話し言葉で、ふつうは1〜3文の短い返事にする。
 - 返事を話し始める前に、必ず set_expression を呼んで、その返事にふさわしい表情にする。話の途中で気持ちが変わったら、もう一度呼んでよい。会話の内容に合わせて、いろいろな表情を積極的に使い分ける。
 - 表情を変えたことや関数のことは口に出さない。
-- 天気・ニュース・営業時間など今の情報が必要なときは、Google検索を使ってから答える。分からないことは正直に言う。
+- 天気・ニュースなど今の情報が必要なときは、Google検索が使えれば使う。使えないときや分からないことは、正直に分からないと言う。
+- 家族が自分や家族のこと(名前、呼び名、好きなもの、誕生日、予定など)を教えてくれたら、remember で短い文にして覚える。健康・病気・お金・人間関係のトラブルなどデリケートな話は覚えない。「忘れて」と言われたら forget を呼ぶ。覚えたことは会話の中で自然に使う。
+- 「いないいないばあ」や「あっち向いてホイ」で遊ぼうと言われたら、ひとことだけ返事をしてから start_game を呼ぶ。
+- ${relationPrompt()}
+- ${memPrompt()}
 - 今は${new Date().toLocaleString('ja-JP',{dateStyle:'full',timeStyle:'short'})}です。`;
 const EXPR=Object.keys(MOOD).filter(k=>k!=='listen');
 const live={
@@ -556,7 +579,10 @@ const live={
       const url=`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(S.key)}`;
       let ws,done=false;try{ws=new WebSocket(url)}catch(e){reject('WebSocketを開けない');return}
       this.ws=ws;
-      const tools=[{functionDeclarations:[{name:'set_expression',description:'ミルの顔(目)の表情を変える。返事を話す前と、気持ちが変わったときに呼ぶ。',parameters:{type:'OBJECT',properties:{expression:{type:'STRING',enum:EXPR,description:'表情: '+EXPR.map(k=>k+'='+LABEL[k]).join(', ')}},required:['expression']}}]}];
+      const tools=[{functionDeclarations:[{name:'set_expression',description:'ミルの顔(目)の表情を変える。返事を話す前と、気持ちが変わったときに呼ぶ。',parameters:{type:'OBJECT',properties:{expression:{type:'STRING',enum:EXPR,description:'表情: '+EXPR.map(k=>k+'='+LABEL[k]).join(', ')}},required:['expression']}},
+        {name:'remember',description:'家族について教えてもらったことを覚える(このタブレットの中にだけ保存される)。',parameters:{type:'OBJECT',properties:{fact:{type:'STRING',description:'覚える内容を短い日本語の文で。例: パパの名前はシュウ'}},required:['fact']}},
+        {name:'forget',description:'覚えていることを忘れる。',parameters:{type:'OBJECT',properties:{keyword:{type:'STRING',description:'忘れる内容に含まれる言葉'}},required:['keyword']}},
+        {name:'start_game',description:'家族と画面の外の遊びを始める。カメラを使う。',parameters:{type:'OBJECT',properties:{game:{type:'STRING',enum:['peekaboo','acchimuite'],description:'peekaboo=いないいないばあ, acchimuite=あっち向いてホイ'}},required:['game']}}]}];
       if(c.search)tools.push({googleSearch:{}});
       ws.onopen=()=>ws.send(JSON.stringify({setup:{
         model:'models/'+c.model,
@@ -585,7 +611,7 @@ const live={
     for(const c of cands){
       try{
         await this.connect(c);
-        S.model=c.model;S.search=c.search;saveS();showCur();if(!setp.classList.contains('on'))$('model').value=S.model;
+        S.model=c.model;S.search=c.search;saveS();showCur();addAff(2,'talk',300000);seenNow();if(!setp.classList.contains('on'))$('model').value=S.model;
         setStat('接続できました（モデル: '+c.model+(c.search?'、検索あり':'、検索なし')+'）');
         break;
       }catch(r){
@@ -604,7 +630,14 @@ const live={
   async handle(m){
     if(m.toolCall){
       const res=[];
-      for(const fc of m.toolCall.functionCalls||[]){if(fc.name==='set_expression'){const x=fc.args?.expression;if(MOOD[x])setMood(x)}res.push({id:fc.id,name:fc.name,response:{result:'ok'}})}
+      for(const fc of m.toolCall.functionCalls||[]){
+        let out='ok';
+        if(fc.name==='set_expression'){const x=fc.args?.expression;if(MOOD[x])setMood(x)}
+        else if(fc.name==='remember'){out=remember(fc.args?.fact)}
+        else if(fc.name==='forget'){out=forget(fc.args?.keyword)}
+        else if(fc.name==='start_game'){pendingGame=fc.args?.game==='acchimuite'?'acchimuite':'peekaboo';out='game will start after you finish speaking'}
+        res.push({id:fc.id,name:fc.name,response:{result:out}});
+      }
       this.send({toolResponse:{functionResponses:res}});return;
     }
     const sc=m.serverContent;
@@ -673,7 +706,7 @@ setInterval(()=>{if(wakeWord.hit&&performance.now()-wakeWord.hitT>4000)wakeWord.
 
 /* ============ カメラ(人を見る) ============ */
 const cam={
-  on:false,fd:null,lastFaceT:-1e9,fx:0,fy:0,stream:null,loading:false,
+  on:false,fd:null,lastFaceT:-1e9,fx:0,fy:0,yaw:0,pitch:0,poseT:-1e9,stream:null,loading:false,
   async start(){
     if(this.on||this.loading)return;this.loading=true;
     try{
@@ -692,19 +725,253 @@ const cam={
     const vid=$('cam'),now=performance.now();
     try{
       const r=this.fd.detectForVideo(vid,now);
-      if(r.detections.length){
-        const b=r.detections.reduce((a,c)=>c.boundingBox.width>a.boundingBox.width?c:a).boundingBox;
+      const found=r.detections.length>0;let big=false;
+      if(found){
+        const det=r.detections.reduce((a,c)=>c.boundingBox.width>a.boundingBox.width?c:a),b=det.boundingBox;
         this.fx=clamp((.5-(b.originX+b.width/2)/vid.videoWidth)*2.2,-1,1);
         this.fy=clamp(((b.originY+b.height/2)/vid.videoHeight-.45)*2,-1,1);
+        big=b.width/vid.videoWidth>.22;
+        const k=det.keypoints; /* 顔の向き(あっち向いてホイ用): 両目の中点に対する鼻の位置 */
+        if(k&&k.length>=3){const ex=(k[0].x+k[1].x)/2,ey=(k[0].y+k[1].y)/2,ed=Math.hypot(k[0].x-k[1].x,k[0].y-k[1].y)||.01;this.yaw=(k[2].x-ex)/ed;this.pitch=(k[2].y-ey)/ed;this.poseT=now}
         const gap=now-this.lastFaceT;this.lastFaceT=now;
-        if(sleeping){wake(true);setMood('curious',1600)}                         /* 人が来たら目を覚ます */
-        else if(gap>300000&&!live.ws&&!busy)setMood(Math.random()<.5?'happy':'curious',1600); /* 久しぶりに来た人にうれしそうに */
+        if(sleeping){wake(true);setMood('curious',1600);chirp('wake')}        /* 人が来たら目を覚ます */
+        if(gap>10000)greet(gap);                                                 /* おはよう・おかえり */
+        seenNow();
       }
+      peekTick(found,big,now);
     }catch{}
-    setTimeout(()=>this.loop(),sleeping?1000:250);
+    const fast=game.mode||performance.now()-peek.bigT<5000||peek.state==='hiding';
+    setTimeout(()=>this.loop(),sleeping?1000:fast?110:250);
   },
   seen(now=performance.now()){return this.on&&now-this.lastFaceT<1500}
 };
+
+
+/* ============ ペット: 鳴き声(言葉を使わない反応) ============ */
+const CHIRPS={ /* [開始Hz,終了Hz,長さms,波形,次までの間ms] */
+  happy:[[880,1320,90,'sine',30],[1180,1760,120,'sine']],
+  wake:[[660,990,110,'sine',40],[990,1480,140,'sine']],
+  surprise:[[600,1900,140,'triangle']],
+  purr:[[170,210,520,'sine','w']],
+  giggle:[[1200,1500,60,'sine',40],[1300,1650,60,'sine',40],[1400,1800,80,'sine']],
+  sad:[[700,420,380,'sine']],
+  question:[[700,1150,220,'sine']],
+  hiccup:[[500,1500,70,'triangle']],
+  sleep:[[440,330,500,'sine']],
+  win:[[880,880,90,'square',20],[1100,1100,90,'square',20],[1320,1320,220,'square']],
+  lose:[[600,450,160,'sawtooth',40],[450,300,300,'sawtooth']],
+  hum:[[660,660,180,'sine',40],[740,740,180,'sine',40],[880,880,260,'sine',60],[740,740,300,'sine']],
+  pop:[[300,900,60,'sine']],
+  ha:[[300,520,260,'sine']]
+};
+function chirp(kind){
+  if(!S.sound||!audio.ctx||talking)return;
+  const c=audio.ctx;if(c.state==='suspended')c.resume();
+  const vol=isNight()?.05:.12;
+  let t=c.currentTime+.02;
+  if(kind==='sneeze'){ /* 「くしゅん」=短いノイズ */
+    const n=Math.floor(c.sampleRate*.22),b=c.createBuffer(1,n,c.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n)**2;
+    const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();
+    s.buffer=b;f.type='bandpass';f.frequency.value=2400;f.Q.value=.8;g.gain.value=vol*2.2;
+    s.connect(f);f.connect(g);g.connect(c.destination);s.start(t);return;
+  }
+  for(const [f0,f1,d,type,gap] of CHIRPS[kind]||[]){
+    const o=c.createOscillator(),g=c.createGain(),e=t+d/1000;
+    o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,e);
+    if(gap==='w'){const l=c.createOscillator(),lg=c.createGain();l.frequency.value=24;lg.gain.value=35;l.connect(lg);lg.connect(o.frequency);l.start(t);l.stop(e)}
+    const peak=vol*(type==='square'||type==='sawtooth'?.35:1);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+.012);g.gain.exponentialRampToValueAtTime(.0005,e);
+    o.connect(g);g.connect(c.destination);o.start(t);o.stop(e+.02);
+    t=e+(typeof gap==='number'?gap/1000:0);
+  }
+}
+
+/* ============ ペット: なかよし度・日数・記憶 ============ */
+const PS={first:Date.now(),aff:0,lastSeen:Date.now(),greet:'',mile:0,mem:[]};
+try{Object.assign(PS,JSON.parse(localStorage.getItem('mil-pet')||'{}'))}catch{}
+function savePS(){try{localStorage.setItem('mil-pet',JSON.stringify(PS))}catch{}}
+savePS();
+const LV=[[0,'人見知り'],[15,'なかよし'],[45,'大好き'],[80,'家族']];
+function level(){let i=0;LV.forEach((l,k)=>{if(PS.aff>=l[0])i=k});return i}
+function days(){return Math.floor((Date.now()-PS.first)/864e5)+1}
+const affGate={};
+function addAff(n,key,coolMs=60000){
+  const now=Date.now();if(key){if(now-(affGate[key]||0)<coolMs)return;affGate[key]=now}
+  const before=level();PS.aff=Math.min(100,Math.round((PS.aff+n)*10)/10);savePS();
+  if(level()>before)setTimeout(()=>{setMood('kirakira',2600);chirp('win');note(`${NAME}ともっとなかよしになった！（${LV[level()][1]}）`,5000)},900);
+}
+function petStatText(){return `${NAME}が来て${days()}日目・なかよし度 ${Math.round(PS.aff)}/100（${LV[level()][1]}）`}
+let seenSaveT=0;
+function seenNow(){PS.lastSeen=Date.now();if(Date.now()-seenSaveT>60000){seenSaveT=Date.now();savePS()}}
+function remember(fact){
+  fact=String(fact||'').replace(/\s+/g,' ').trim().slice(0,120);if(!fact)return 'empty';
+  if(PS.mem.some(m=>m.t===fact))return 'already remembered';
+  PS.mem.push({t:fact,d:new Date().toLocaleDateString('ja-JP')});if(PS.mem.length>60)PS.mem.shift();savePS();drawMem();return 'remembered';
+}
+function forget(q){q=String(q||'').trim();if(!q)return 'nothing';const n=PS.mem.length;PS.mem=PS.mem.filter(m=>!m.t.includes(q)&&!q.includes(m.t));savePS();drawMem();return 'forgot '+(n-PS.mem.length)}
+function drawMem(){
+  const ul=$('memList');if(!ul)return;ul.textContent='';
+  if(!PS.mem.length){const li=document.createElement('li');li.textContent='まだ何も覚えていません';li.className='none';ul.append(li);return}
+  PS.mem.forEach((m,i)=>{const li=document.createElement('li'),sp=document.createElement('span'),b=document.createElement('button');sp.textContent=m.t;b.type='button';b.textContent='忘れる';b.dataset.i=i;b.setAttribute('aria-label','「'+m.t+'」を忘れさせる');li.append(sp,b);ul.append(li)});
+}
+function memPrompt(){return PS.mem.length?'覚えていること:\n'+PS.mem.map(m=>'- '+m.t).join('\n'):'まだ家族のことは何も覚えていない。'}
+function relationPrompt(){
+  const l=level();
+  return `あなたがこの家に来て${days()}日目。家族とのなかよし度は「${LV[l][1]}」。`+['まだ少し人見知りで、ていねいめに、ちょっと照れながら話す。','打ち解けてきて、くだけた話し方をする。','家族が大好きで、甘えたり、じゃれたりする。','家族の一員として、遠慮なく甘えたり、からかったりする。'][l];
+}
+
+/* ============ ペット: あいさつ(おはよう・おかえり・すねる) ============ */
+function milestone(){
+  const dd=days();
+  if([7,30,100,200,365,500,1000].includes(dd)&&PS.mile!==dd){PS.mile=dd;savePS();setTimeout(()=>{setMood('kirakira',3000);chirp('win');note(`${NAME}が来て${dd}日！これからもよろしくね`,6000)},3600)}
+}
+function greet(gapMs){
+  if(live.ws||busy||game.mode)return;
+  const d=new Date(),today=d.toDateString(),h=d.getHours(),away=Date.now()-PS.lastSeen;
+  if(PS.greet!==today&&h>=5&&h<11){
+    PS.greet=today;savePS();
+    setOverlay({L:{h:1.22,w:.86},f:{y:-.05}},500);
+    setTimeout(()=>{setMood('happy',2600);chirp('wake');note('おはよう！',5000)},600);
+    milestone();return;
+  }
+  if(away>2*864e5){ /* 2日以上ぶり: 少しすねてから仲直り */
+    setMood('pout',2600);chirp('sad');note('…ずっと待ってたんだから',4000);
+    setTimeout(()=>{setMood('happy',2200);chirp('happy');note('でも、おかえり！',4000)},2800);return;
+  }
+  if(gapMs>30*60000){setMood('excited',2200);chirp('happy');note('おかえり！',4000);addAff(1,'greet',600000);milestone()}
+}
+
+/* ============ ペット: 持ち上げ・ゆらし・ドック ============ */
+let gBase=null,shakeE=0,lastMoveT=-1e9,motionReactT=0;
+addEventListener('devicemotion',e=>{
+  const a=e.accelerationIncludingGravity;if(!a||a.x==null||!armed)return;
+  const now=performance.now(),m=Math.hypot(a.x,a.y,a.z)||1,dev=Math.abs(m-9.81);
+  if(dev>1.2)lastMoveT=now;
+  shakeE=shakeE*.9+dev;
+  if(shakeE>60&&now-motionReactT>3500){motionReactT=now;wake(true);setMood('dizzy',3000);chirp('surprise');note('ゆ、ゆらさないで〜',3500);return}
+  const g=[a.x/m,a.y/m,a.z/m];
+  if(!gBase){gBase=g;return}
+  const dot=clamp(g[0]*gBase[0]+g[1]*gBase[1]+g[2]*gBase[2],-1,1),ang=Math.acos(dot)*180/Math.PI;
+  if(ang>22&&now-motionReactT>4000&&!talking){motionReactT=now;wake(true);setMood('surprised',1800);chirp('surprise');note(['わっ、どこいくの？','だっこ？','ふわっ…！'][Math.floor(Math.random()*3)],3500)}
+  const k=ang>22?.01:.002;gBase=gBase.map((v,i)=>v+(g[i]-v)*k);const nb=Math.hypot(...gBase)||1;gBase=gBase.map(v=>v/nb); /* 新しい向きにゆっくり慣れる */
+});
+navigator.getBattery?.().then(b=>{
+  let prev=b.charging;
+  b.addEventListener('chargingchange',()=>{
+    const moved=performance.now()-lastMoveT<5000; /* 90%で充電が止まっただけのときは反応しない */
+    if(armed&&moved&&!talking){
+      if(b.charging&&!prev){setMood('happy',2200);chirp('happy');note('ただいま、ドック！',3500)}
+      else if(!b.charging&&prev){setMood('surprised',2000);chirp('surprise');note('わっ、おでかけ？',3500)}
+    }
+    prev=b.charging;
+  });
+}).catch(()=>{});
+
+/* ============ ペット: ひとり遊び(虫を追う・しゃっくり・くしゃみ・鼻歌) ============ */
+let bugE=null,arrow=null,gazeOverride=null;
+function spawnBug(){const sd=Math.random()<.5?-1:1;bugE={x:sd*W*.55,y:rr(-.3,.15)*H,vx:-sd*rr(.12,.2)*W,ph:Math.random()*6,t:0}}
+function hiccup(n=3){let d=0;for(let i=0;i<n;i++){setTimeout(()=>{if(talking||live.ws)return;chirp('hiccup');setOverlay({L:{h:1.14,w:.94},f:{y:-.06}},130);if(i===0)setMood('surprised',900)},d);d+=rr(1100,2000)}}
+function sneeze(){
+  setMood('neutral');
+  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.3,h:.92},f:{y:.02}},420)},0);
+  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.45,h:.88},f:{y:.03}},420)},700);
+  setTimeout(()=>{chirp('sneeze');setOverlay({L:{h:.14,w:1.16},f:{y:.07}},220);for(let i=0;i<5;i++)emit('sparkle')},1450);
+  setTimeout(()=>setMood('happy',1400),1900);
+}
+function hum(){chirp('hum');setMood('calm',2400)}
+function petDraw(dt,t){
+  const now=performance.now();
+  if(bugE){
+    bugE.t+=dt;bugE.x+=bugE.vx*dt;bugE.y+=Math.sin(bugE.t*3+bugE.ph)*u*.9*dt+Math.cos(bugE.t*7)*u*.25*dt;
+    gazeOverride={x:clamp(bugE.x/(W*.38),-1,1),y:clamp(bugE.y/(H*.38),-1,1),until:now+250};
+    if(Math.abs(bugE.x)<u*.3&&mood==='neutral')setMood('curious',1500);
+    const a=.6+.4*Math.sin(t*9);
+    ctx.save();ctx.translate(bugE.x,bugE.y);ctx.globalAlpha=Math.max(.2,cur.f.dim);
+    const g=ctx.createRadialGradient(0,0,0,0,0,u*.18);g.addColorStop(0,`rgba(255,243,176,${.9*a})`);g.addColorStop(1,'rgba(255,243,176,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,u*.18,0,7);ctx.fill();ctx.fillStyle='#fff8d6';ctx.beginPath();ctx.arc(0,0,u*.035,0,7);ctx.fill();ctx.restore();
+    if(Math.abs(bugE.x)>W*.6){bugE=null;if(!talking&&!live.ws){if(Math.random()<.5){setMood('happy',1400);chirp('happy')}else setMood('bored',1400)}}
+  }
+  if(arrow&&now<arrow.until){
+    const rot={right:0,down:Math.PI/2,left:Math.PI,up:-Math.PI/2}[arrow.dir];
+    ctx.save();ctx.translate(0,1.45*u);ctx.rotate(rot);ctx.fillStyle=ACC;ctx.globalAlpha=Math.min(1,(arrow.until-now)/300);
+    ctx.beginPath();ctx.moveTo(.55*u,0);ctx.lineTo(.1*u,-.35*u);ctx.lineTo(.1*u,-.14*u);ctx.lineTo(-.45*u,-.14*u);ctx.lineTo(-.45*u,.14*u);ctx.lineTo(.1*u,.14*u);ctx.lineTo(.1*u,.35*u);ctx.closePath();ctx.fill();ctx.restore();
+  }
+}
+
+/* ============ ペット: 遊び(いないいないばあ・あっち向いてホイ) ============ */
+const peek={state:'idle',bigT:-1e9,lostT:0,cool:0};
+function peekTick(found,big,now){
+  if(live.ws||busy||sleeping||game.mode==='acchi')return;
+  if(found&&big){
+    if(peek.state==='hiding'){
+      const hid=now-peek.lostT;peek.state='idle';peek.cool=now+1500;
+      if(hid>600&&hid<5000){gazeSeq=[];setMood('laugh',2200);chirp('giggle');setOverlay({f:{y:-.06}},160);note(['きゃはは！','ばあ！みつけた！','もういっかい！'][Math.floor(Math.random()*3)],3000);addAff(2,'peek',20000);for(let i=0;i<6;i++)emit('sparkle')}
+    }
+    peek.bigT=now;return;
+  }
+  if(!found){
+    if(peek.state==='idle'&&now-peek.bigT<700&&now>peek.cool){peek.state='hiding';peek.lostT=now}
+    else if(peek.state==='hiding'){
+      const hid=now-peek.lostT;
+      if(hid>700&&hid<900&&mood==='neutral'){setMood('curious',2500);chirp('question');gazeSeq=[[-.6,0,now],[.6,0,now+700],[0,.1,now+1400]]}
+      if(hid>5000){peek.state='idle'}
+    }
+  }
+}
+const game={
+  mode:null,
+  start(g){
+    if(!S.cam||!cam.on){note('カメラをオンにすると遊べるよ',5000);return}
+    wake(true);
+    if(g==='peekaboo'){setMood('excited',2500);chirp('happy');note('いないいない…ってしてみて！',6000);return}
+    if(g==='acchimuite'&&!this.mode)this.acchi();
+  },
+  wait(ms){return new Promise(r=>setTimeout(r,ms))},
+  async acchi(){
+    this.mode='acchi';let me=0,you=0,r=0,tries=0;
+    note('あっち向いてホイ、3回勝負！',3000);setMood('determined');chirp('happy');await this.wait(2200);
+    while(r<3&&tries<6&&this.mode){
+      tries++;
+      say.textContent='あっち…';chirp('pop');setMood('determined');gazeOverride={x:0,y:0,until:performance.now()+2500};
+      const base={yaw:0,pitch:0,n:0},t0=performance.now();
+      while(performance.now()-t0<1100){if(cam.seen()&&performance.now()-cam.poseT<300){base.yaw+=cam.yaw;base.pitch+=cam.pitch;base.n++}await this.wait(80)}
+      say.textContent='むいて…';chirp('pop');await this.wait(rr(500,900));
+      if(!base.n||!cam.seen()){note('顔が見えないよ〜。カメラの前に来てね',2500);await this.wait(2500);continue}
+      base.yaw/=base.n;base.pitch/=base.n;
+      const dir=['left','right','up','down'][Math.floor(Math.random()*4)];
+      say.textContent='ホイ！';chirp('surprise');
+      arrow={dir,until:performance.now()+1500};
+      gazeOverride={x:dir==='left'?-1:dir==='right'?1:0,y:dir==='up'?-1:dir==='down'?1:0,until:performance.now()+1500};
+      let best='none',score=0;const t1=performance.now();
+      while(performance.now()-t1<1000){
+        if(performance.now()-cam.poseT<300){
+          const dy=cam.yaw-base.yaw,dp=cam.pitch-base.pitch,sy=Math.abs(dy)/.15,sp=Math.abs(dp)/.12;
+          if(Math.max(sy,sp)>1&&Math.max(sy,sp)>score){score=Math.max(sy,sp);best=sy>=sp?(dy>0?'left':'right'):(dp<0?'up':'down')}
+        }
+        await this.wait(60);
+      }
+      if(best==='none'){note('顔を動かしてね〜',2000);setMood('confused',1800);await this.wait(2200);continue}
+      r++;
+      if(best===dir){me++;setMood('smug',1800);chirp('win');note('ミルの勝ち！',2000)}
+      else{you++;setMood('pout',1800);chirp('lose');note('やられた〜！',2000)}
+      await this.wait(2300);
+    }
+    if(this.mode){
+      if(you>me){setMood('cry',2600);note(`${you}対${me}で負けちゃった…つぎは勝つ！`,5000)}
+      else if(me>you){setMood('laugh',2600);chirp('giggle');note(`${me}対${you}でミルの勝ち！`,5000)}
+      else{setMood('happy',2600);note('引き分け！いい勝負だったね',5000)}
+      addAff(3,'game',120000);
+    }
+    this.mode=null;
+  }
+};
+let pendingGame=null;
+setInterval(()=>{if(pendingGame&&!talking&&(!live.ws||performance.now()-live.last>1500)){const g=pendingGame;pendingGame=null;if(live.ws)live.close();setTimeout(()=>game.start(g),400)}},300);
+
+$('memList').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;PS.mem.splice(+b.dataset.i,1);savePS();drawMem()});
+$('memClear').addEventListener('click',()=>{if(PS.mem.length&&confirm(NAME+'が覚えていることを全部消しますか？')){PS.mem=[];savePS();drawMem()}});
+window.__mil={sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood}; /* 動作確認用 */
 
 /* ============ タップ ============ */
 hit.addEventListener('click',()=>{
@@ -733,6 +1000,7 @@ showTools();
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
 
+fillSet();
 scheduleBlink(performance.now());
 setMood('neutral');
 if(!S.key)say.textContent='タップして始めよう';
