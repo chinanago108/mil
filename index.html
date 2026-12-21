@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
 <title>ミル</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
@@ -1118,6 +1122,7 @@ showTools();
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
 
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{}); /* ホーム画面にアプリとして追加できるように */
 fillSet();
 scheduleBlink(performance.now());
 setMood('neutral');
