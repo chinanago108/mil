@@ -52,7 +52,7 @@ body.calm #tools{opacity:0;pointer-events:none}
 </div>
 
 <style>
-#ring{position:fixed;left:50%;bottom:24vh;translate:-50% 0;display:flex;gap:8px;opacity:0;transition:opacity .3s;z-index:2;pointer-events:none}
+#ring{position:fixed;left:50%;bottom:13vh;translate:-50% 0;display:flex;gap:8px;opacity:0;transition:opacity .3s;z-index:2;pointer-events:none}
 #ring i{width:10px;height:10px;border-radius:50%;background:var(--acc);animation:dot 1s infinite ease-in-out}
 #ring i:nth-child(2){animation-delay:.15s}#ring i:nth-child(3){animation-delay:.3s}
 @keyframes dot{50%{transform:translateY(-8px);opacity:.5}}
@@ -81,7 +81,7 @@ body.busy #ring{opacity:1}
 #memList button{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #ffffff26;background:none;flex:none}
 #set a{color:var(--eye)}
 #you{font-size:clamp(14px,2.2vmin,18px);color:var(--dim);min-height:1.5em;text-align:center;max-width:70ch}
-#say{font-size:clamp(17px,3vmin,26px);font-weight:500;text-align:center;max-width:36ch;min-height:1.55em;text-wrap:pretty}
+#say{font-size:clamp(17px,3vmin,26px);font-weight:500;text-align:center;max-width:36ch;min-height:1.55em;text-wrap:pretty;text-shadow:0 0 8px var(--bg),0 0 8px var(--bg)}
 </style>
 <div id="ring" aria-hidden="true"><i></i><i></i><i></i></div>
 <div id="bottom">
@@ -95,6 +95,7 @@ body.busy #ring{opacity:1}
     <label class="f">キャラクター
       <select id="persona"><option value="baby">赤ちゃん（言葉は分かるけど、まだ話せない）</option><option value="talk">おしゃべり（Geminiの声で会話する）</option></select>
     </label>
+    <label class="c"><input id="optBody" type="checkbox">身体を表示する（オフにすると顔だけの大きい表示）</label>
     <label class="f">自分から話しかける頻度
       <select id="chatty"><option value="0">しない</option><option value="1">少なめ（8分に1回くらい）</option><option value="2">ふつう（3分に1回くらい）</option><option value="3">多め（1分半に1回くらい）</option></select>
     </label>
@@ -140,7 +141,7 @@ const LABEL={neutral:'ふつう',happy:'うれしい',laugh:'大笑い',love:'�
 
 /* 目のパラメータ(Cozmo/Vector式): 幅・高さ・角丸・上まぶた(位置/角度/たるみ)・下まぶた(位置/カーブ)・ハイライト */
 const E0={w:1,h:1,r:.44,up:0,upA:0,upC:0,lo:0,loC:0,dx:0,dy:0,shine:.25};
-const F0={gap:1,tilt:0,y:0,x:0,cheek:0,dim:1};
+const F0={gap:1,tilt:0,y:0,x:0,cheek:.42,dim:1};
 /* blink=回数/分(18回/分が最も親しみやすいという研究を基準), sac=注視時間ms, gaze=視線の性格, spd=バネの硬さ, antic=予備動作 */
 const MOOD={
  neutral:{blink:18,sac:[700,2600],gaze:'free'},
@@ -181,7 +182,7 @@ let W=0,H=0,u=0,DPR=1;
 const rnd=a=>(Math.random()*2-1)*a, rr=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 let mood='neutral',moodTimer=0,overlay=null,overlayTimer=0,anticUntil=0,anticPose=null;
-const cur={L:{...E0},R:{...E0},f:{...F0}},vel={L:{},R:{},f:{}},tgt={L:{...E0},R:{...E0},f:{...F0}};
+const cur={L:{...E0},R:{...E0},f:{...F0},m:{w:.7,c:.6,o:0,k:0,z:0,t:0,x:0},b:{aL:.12,aR:.12,iL:0,iR:0,hx:.4,hy:1.5,ear:0,sy:0}},vel={L:{},R:{},f:{x:0,y:0},m:{},b:{}},tgt={L:{...E0},R:{...E0},f:{...F0},m:{},b:{}};
 const sym=[{name:null,want:null,mix:0,v:0},{name:null,want:null,mix:0,v:0}];
 let gx=0,gy=0,gvx=0,gvy=0,gtx=0,gty=0,hx=0,hy=0,hvx=0,hvy=0,gSide=1,nextSac=0,nextMicro=0,gazeSeq=[];
 let blinkT=-1,blinkSlow=false,dblQueued=false,nextBlink=0;
@@ -191,7 +192,7 @@ let ptr={x:0,y:0,t:-1e9},pet=null,petted=false,suppressClick=false;
 let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle=performance.now()+15000;
 
 /* 設定(このブラウザにだけ保存) */
-const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true,srMode:true,sense:true,senseTalk:true,persona:'baby',chatty:2,listenFacing:true,tmodel:''};
+const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true,srMode:true,sense:true,senseTalk:true,persona:'baby',body:true,chatty:2,listenFacing:true,tmodel:''};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
 if(S.model==='gemini-2.5-flash-native-audio-preview-12-2025')S.model=''; /* 旧初期値は自動選択に戻す */
@@ -200,15 +201,15 @@ function saveS(){try{localStorage.setItem('mil-gemini',JSON.stringify(S))}catch{
 function pose(m){
   const M=MOOD[m]||MOOD.neutral;
   const L={...E0,...(M.L||{})},R={...E0,...(M.L||{}),...(M.R||{})},f={...F0,...(M.f||{})};
-  return {L,R,f};
+  return {L,R,f,m:{...M0,...SHAPE[m]?.m},b:{...B0,...SHAPE[m]?.b}};
 }
-function merge(p,o){if(!o)return p;for(const k of['L','R','f'])Object.assign(p[k],o[k]||{});if(o.L&&!o.R)Object.assign(p.R,o.L);return p}
+function merge(p,o){if(!o)return p;for(const k of['L','R','f','m','b'])Object.assign(p[k],o[k]||{});if(o.L&&!o.R)Object.assign(p.R,o.L);return p}
 function retarget(now){
   let p=pose(mood);
   if(now<anticUntil&&anticPose)p=merge(pose('neutral'),anticPose);
   merge(p,overlay);
-  if(sleeping){p.L.up=p.R.up=.9;p.L.upC=p.R.upC=.4;p.f.dim=isNight()?.25:.45;p.f.y=.05}
-  Object.assign(tgt.L,p.L);Object.assign(tgt.R,p.R);Object.assign(tgt.f,p.f);
+  if(sleeping){p.L.up=p.R.up=.9;p.L.upC=p.R.upC=.4;p.f.dim=isNight()?.25:.45;p.f.y=.05;Object.assign(p.m,{...M0,w:.4,c:.3,o:.2});Object.assign(p.b,{...B0,aL:0,aR:0,ear:.9,sy:-.06})}
+  Object.assign(tgt.m,p.m);Object.assign(tgt.b,p.b);Object.assign(tgt.L,p.L);Object.assign(tgt.R,p.R);Object.assign(tgt.f,p.f);
 }
 function setMood(m,back){
   if(!MOOD[m])m='neutral';
@@ -243,7 +244,7 @@ function pickGaze(mode){
 function updateGaze(now){
   if(gazeOverride&&now<gazeOverride.until){gtx=gazeOverride.x;gty=gazeOverride.y;return} /* 虫やゲームの矢印を見る */
   const M=MOOD[mood];
-  if(now-ptr.t<1800&&!busy){gtx=Math.max(-1,Math.min(1,(ptr.x-W/2)/(W*.38)));gty=Math.max(-1,Math.min(1,(ptr.y-H*.46)/(H*.38)));return}
+  if(now-ptr.t<1800&&!busy){gtx=Math.max(-1,Math.min(1,(ptr.x-W/2)/(W*.38)));gty=Math.max(-1,Math.min(1,(ptr.y-H*cyOf())/(H*.38)));return}
   if(gazeSeq.length&&now>=gazeSeq[0][2]){const [x,y]=gazeSeq.shift();saccade(x,y);nextSac=now+1e9;if(!gazeSeq.length)nextSac=now+900;return}
   if(gazeSeq.length)return;
   if(now>=nextSac){
@@ -280,12 +281,12 @@ function emit(k){
   switch(k){
     case 'hearts':Object.assign(P,{x:rnd(2.2*u),y:rr(.1,.5)*u,vx:rnd(.15*u),vy:-rr(.5,.9)*u,life:1.8,s:rr(.16,.26)*u,col:PINK,rot:rnd(.4)});break;
     case 'sparkle':Object.assign(P,{x:rnd(2.6*u),y:rnd(1.2*u),life:.9,s:rr(.08,.18)*u,col:Math.random()<.5?'#fff3b0':EYE});break;
-    case 'twinkle':{const sd=Math.random()<.5?-1:1;Object.assign(P,{x:sd*(ex+.75*u+rnd(.2*u)),y:-.85*u+rnd(.25*u),life:.8,s:rr(.1,.16)*u,col:'#fff3b0'});break}
+    case 'twinkle':{const sd=Math.random()<.5?-1:1;Object.assign(P,{x:sd*(ex+1.35*u+rnd(.3*u)),y:-.6*u+rnd(.25*u),life:.8,s:rr(.1,.16)*u,col:'#fff3b0'});break}
     case 'tears':{const sd=Math.random()<.5?-1:1;Object.assign(P,{x:sd*ex+rnd(.12*u)-sd*.1*u,y:.62*u,vx:sd*.08*u,vy:.25*u,g:2.4*u,life:1,s:.09*u,col:TEAR});break}
     case 'sweat':Object.assign(P,{x:ex+.72*u,y:-.8*u,vy:.22*u,g:.06*u,life:1.8,s:.13*u,col:'#9ad8ff'});break;
-    case 'z':Object.assign(P,{x:1.2*u,y:-.9*u,vx:.18*u,vy:-.32*u,life:2.4,s:rr(.28,.4)*u,col:EYE});break;
+    case 'z':Object.assign(P,{x:1.9*u,y:-1.2*u,vx:.18*u,vy:-.32*u,life:2.4,s:rr(.28,.4)*u,col:EYE});break;
     case 'note':Object.assign(P,{x:rnd(1.6*u),y:-.7*u+rnd(.2*u),vx:rnd(.2*u),vy:-rr(.45,.7)*u,life:1.6,s:rr(.35,.5)*u,col:EYE});break;
-    case 'bang':Object.assign(P,{x:ex+.8*u,y:-1.05*u,life:1,s:.7*u,col:ACC});break;
+    case 'bang':Object.assign(P,{x:ex+1.5*u,y:-1.2*u,life:1,s:.7*u,col:ACC});break;
   }
   if(!RM||k==='bang')parts.push(P);
 }
@@ -353,10 +354,138 @@ function drawEye(i,p,x,y,b,sq,vis){
   ctx.shadowBlur=sleeping?0:u*.3;ctx.shadowColor=GLOW;ctx.drawImage(oc,x-C,y-C);ctx.shadowBlur=0;
 }
 
+
+/* ============ 口と身体 ============
+   口: w幅 c口角(+笑/-への字) o開き kふにゃ口(ω) z波線 t舌 x横ずれ
+   身体: aL/aR腕の上げ具合(0下〜1上) iL/iR手を体の前に寄せる(hx,hyの位置へ) ear耳(-立つ/+垂れる) sy伸び縮み */
+const BODY='#3f8b79',BODY_D='#25594f',LIMB='#4a9b87',INNER='#4a1a2b';
+const M0={w:.7,c:.6,o:0,k:0,z:0,t:0,x:0};
+const B0={aL:.12,aR:.12,iL:0,iR:0,hx:.4,hy:1.5,ear:0,sy:0};
+const both=(hx,hy,more)=>({iL:1,iR:1,hx,hy,...more});
+const SHAPE={
+ listen:{m:{w:.5,c:.3,o:.14},b:{ear:-.35}},
+ think:{m:{w:.45,c:-.15,x:.18},b:{iR:1,hx:.35,hy:1.5}},
+ happy:{m:{w:1,c:1,o:.55},b:{aL:.45,aR:.45,ear:-.2}},
+ laugh:{m:{w:1.15,c:1,o:1},b:{aL:.75,aR:.75}},
+ love:{m:{w:.8,c:1,o:.3},b:both(1.42,1.02)},
+ kirakira:{m:{w:.9,c:1,o:.7},b:both(.33,1.72,{ear:-.3})},
+ excited:{m:{w:1,c:1,o:.85},b:{aL:1,aR:1,ear:-.4}},
+ wink:{m:{w:.85,c:1,t:1},b:{aR:.95}},
+ calm:{m:{w:.75,c:.2,k:1},b:both(.34,1.85)},
+ shy:{m:{w:.45,c:.3,k:.6},b:both(.36,1.52,{ear:.45})},
+ smug:{m:{w:.8,c:.7,x:.2},b:both(1.6,1.75)},
+ curious:{m:{w:.4,c:0,o:.32},b:{ear:-.35,aL:.25}},
+ confused:{m:{w:.75,c:-.1,z:1},b:{iR:1,hx:.55,hy:1.55,ear:.3}},
+ surprised:{m:{w:.55,c:0,o:.95},b:{aL:.8,aR:.8,ear:-.6}},
+ scared:{m:{w:.9,c:-.3,z:1},b:both(.36,1.55,{ear:.95,sy:-.06})},
+ nervous:{m:{w:.8,c:-.2,z:.8},b:both(.3,1.75,{ear:.55})},
+ sad:{m:{w:.65,c:-.9},b:{aL:0,aR:0,ear:1,sy:-.04}},
+ cry:{m:{w:1.05,c:-.8,o:.85},b:{aL:.3,aR:.3,ear:1}},
+ angry:{m:{w:.7,c:-.9},b:{aL:.4,aR:.4,ear:.25}},
+ pout:{m:{w:.36,c:-.8},b:both(1.6,1.75,{ear:.4})},
+ doubt:{m:{w:.6,c:-.25,x:-.12},b:{ear:.2}},
+ determined:{m:{w:.75,c:.5},b:{aR:.85,iL:1,hx:1.6,hy:1.75,ear:-.3}},
+ bored:{m:{w:.6,c:-.3},b:{aL:0,aR:0,ear:.7,sy:-.04}},
+ sleepy:{m:{w:.4,c:0,o:.25},b:{aL:0,aR:0,ear:.8,sy:-.03}},
+ dizzy:{m:{w:.9,c:0,z:1},b:{aL:.5,aR:.3,ear:.5}},
+ ko:{m:{w:.6,c:-.3,t:1},b:{aL:.35,aR:.35,ear:1.05,sy:-.08}}
+};
+const wig={e:0,ev:0,s:0,sv:0},lip={vs:[],t0:0,per:135,o:0,w:1};
+let mouthPulse=0;
+/* 声の母音に口の形を合わせる */
+const VOW={a:[.9,1],i:[.25,1.25],u:[.32,.6],e:[.5,1.1],o:[.65,.72],n:[0,.8]};
+const KANA={a:'あかさたなはまやらわがざだばぱぁゃ',i:'いきしちにひみりぎじぢびぴぃ',u:'うくすつぬふむゆるぐずづぶぷぅゅっ',e:'えけせてねへめれげぜでべぺぇ',o:'おこそとのほもよろをごぞどぼぽぉょ'};
+function lipStart(t){
+  let pv='a';lip.vs=[];
+  for(let c of t){
+    if(/[\u30a1-\u30f6]/.test(c))c=String.fromCharCode(c.charCodeAt(0)-0x60);
+    if(/[ー〜]/.test(c)){lip.vs.push(pv);continue}
+    if(/[、。！？!?…「」\s]/.test(c)){lip.vs.push('n');continue}
+    const v=c==='ん'?'n':Object.keys(KANA).find(k=>KANA[k].includes(c));
+    if(v)lip.vs.push(pv=v);else lip.vs.push('a','u'); /* 漢字など */
+  }
+  lip.t0=performance.now();
+}
+function lipStop(){lip.vs=[]}
+function lipTick(now,dt){
+  let o=0,w=1;
+  const v=lip.vs[Math.floor((now-lip.t0)/lip.per)];
+  if(v)[o,w]=VOW[v];else if(lip.vs.length&&now-lip.t0>lip.per*lip.vs.length)lip.vs=[];
+  if(talking)o=Math.min(1,voiceLevel()*1.6);
+  o=Math.max(o,mouthPulse);mouthPulse=Math.max(0,mouthPulse-dt*3);
+  const k=1-Math.exp(-dt*24);lip.o+=(o-lip.o)*k;lip.w+=(w-lip.w)*k;
+}
+function wiggle(h){
+  const et=cur.b.ear+clamp(vel.f.y*.16,-.7,.7),st=clamp(-(hvx*.05+vel.f.x*.06),-.6,.6);
+  wig.ev+=(150*(et-wig.e)-10*wig.ev)*h;wig.e+=wig.ev*h;
+  wig.sv+=(130*(st-wig.s)-8*wig.sv)*h;wig.s+=wig.sv*h;
+}
+const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+function oval(x,y,rx,ry,r=0){ctx.beginPath();ctx.ellipse(x*u,y*u,Math.max(.01,rx*u),Math.max(.01,ry*u),r,0,7);ctx.fill()}
+/* 足は地面についたまま体だけ動く。大きく跳ねたり回ったりした時は一緒に動く */
+function drawFeet(fx,fy,tilt){
+  const k=smooth(.2,.8,Math.abs(fx)/u),x=fx*(k+(1-k)*.25)/u,lift=Math.min(0,fy/u+.05),r=smooth(20,60,Math.abs(tilt)),sh=1+Math.max(-.6,lift*.8);
+  ctx.fillStyle='rgba(184,245,208,.07)';oval(x,2.68,2.1*sh,.2*sh);
+  ctx.save();ctx.translate(x*u,lift*u);
+  if(r>.01){ctx.translate(0,.4*u);ctx.rotate(tilt*r*Math.PI/180);ctx.translate(0,-.4*u)}
+  for(const sd of[-1,1]){ctx.fillStyle=LIMB;oval(sd*.88,2.45,.56,.27,-sd*lift*.5);ctx.fillStyle='rgba(184,245,208,.2)';oval(sd*.95,2.49,.3,.12)}
+  ctx.restore();
+}
+function drawTorso(){
+  for(const sd of[-1,1]){ /* 葉っぱみたいな耳 */
+    ctx.save();ctx.translate(sd*1.05*u,-1.12*u);ctx.rotate(sd*(.5+wig.e*1.15)+wig.s*.6);
+    const leaf=s=>{ctx.beginPath();ctx.moveTo(0,.12*u);ctx.bezierCurveTo(-.62*u*s,-.2*u,-.42*u*s,-.95*u*s,0,-1.2*u*s);ctx.bezierCurveTo(.42*u*s,-.95*u*s,.62*u*s,-.2*u,0,.12*u);ctx.fill()};
+    ctx.fillStyle=LIMB;leaf(1);ctx.fillStyle='#e79aa6';leaf(.58);ctx.restore();
+  }
+  ctx.save();ctx.translate(0,-1.5*u);ctx.rotate(wig.s); /* 頭のくるん毛 */
+  ctx.strokeStyle='#6fb8a2';ctx.lineWidth=.13*u;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,.1*u);ctx.bezierCurveTo(-.12*u,-.35*u,.1*u,-.62*u,.3*u,-.48*u);ctx.bezierCurveTo(.44*u,-.36*u,.28*u,-.2*u,.16*u,-.3*u);ctx.stroke();ctx.restore();
+  const g=ctx.createRadialGradient(-.7*u,-.9*u,.2*u,0,.5*u,3*u);g.addColorStop(0,'#5cb09a');g.addColorStop(.45,BODY);g.addColorStop(1,BODY_D);
+  ctx.beginPath();ctx.moveTo(0,-1.58*u);
+  ctx.bezierCurveTo(1.45*u,-1.58*u,2.12*u,-.8*u,2.15*u,.45*u);ctx.bezierCurveTo(2.2*u,1.75*u,1.6*u,2.48*u,0,2.48*u);
+  ctx.bezierCurveTo(-1.6*u,2.48*u,-2.2*u,1.75*u,-2.15*u,.45*u);ctx.bezierCurveTo(-2.12*u,-.8*u,-1.45*u,-1.58*u,0,-1.58*u);
+  ctx.fillStyle=g;ctx.fill();
+  ctx.fillStyle='rgba(184,245,208,.15)';oval(gx*.1,1.93,1.1,.5);
+}
+function drawArms(t){
+  const B=cur.b;
+  [-1,1].forEach((sd,i)=>{
+    const a=(i?B.aR:B.aL)+Math.sin(t*1.75+i)*.02,n=clamp(i?B.iR:B.iL,0,1.1),th=(68-a*128)*Math.PI/180;
+    const sx=1.88,sy=1.12,ox=sx+Math.cos(th)*.72,oy=sy+Math.sin(th)*.72;
+    const hx=(ox+(B.hx-ox)*n)*sd+gx*.12*n,hy=oy+(B.hy-oy)*n;
+    const mx=((sx+Math.abs(hx))/2+.12)*sd,my=(sy+hy)/2+.18;
+    const arm=()=>{ctx.beginPath();ctx.moveTo(sx*sd*u,sy*u);ctx.quadraticCurveTo(mx*u,my*u,hx*u,hy*u);ctx.stroke()};
+    ctx.lineCap='round';ctx.strokeStyle='rgba(15,42,38,.55)';ctx.lineWidth=.7*u;arm();ctx.strokeStyle=LIMB;ctx.lineWidth=.61*u;arm();
+    ctx.fillStyle='rgba(184,245,208,.22)';oval(hx,hy,.17,.17);
+  });
+}
+function drawMouth(x,y,t){
+  const m=cur.m,o=clamp(Math.max(m.o,0)*(lip.vs.length||talking?.35:1)+lip.o*.85,0,1.1),hw=Math.max(.08,m.w*lip.w)*.42*u,c=clamp(m.c,-1.1,1.1);
+  ctx.save();ctx.translate(x+m.x*u,y);ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=EYE;ctx.lineWidth=.09*u;
+  const S=smooth(.05,.14,o);
+  if(m.t>.05&&S<.5){ctx.fillStyle=PINK;ctx.beginPath();ctx.ellipse(hw*.25,.1*u,.15*u,.24*u*m.t,0,0,Math.PI);ctx.fill()}
+  if(S<1){ /* とじた口: 口角・ふにゃ口・波線を足し合わせた1本の線 */
+    ctx.globalAlpha=1-S;ctx.beginPath();
+    for(let i=0;i<=24;i++){const s=i/12-1,yy=c*.2*(1-s*s)-c*.08+m.k*.13*Math.abs(Math.sin(Math.PI*s))+m.z*.055*Math.sin(s*Math.PI*3+t*5);ctx.lineTo(s*hw,yy*u)}
+    ctx.stroke();ctx.globalAlpha=1;
+  }
+  if(S>0){ /* ひらいた口: 舌と、下の歯が1本 */
+    const T=o*.4*(1-c)*u-.05*c*u,B=o*.4*(1+c)*u+.06*u,cy=-c*.06*u;
+    ctx.globalAlpha=S;const mp=new Path2D();mp.moveTo(-hw,cy);mp.bezierCurveTo(-hw,cy-T,hw,cy-T,hw,cy);mp.bezierCurveTo(hw,cy+B,-hw,cy+B,-hw,cy);mp.closePath();
+    ctx.save();ctx.fillStyle=INNER;ctx.fill(mp);ctx.clip(mp);
+    const by=cy+B*.75;ctx.fillStyle=PINK;ctx.beginPath();ctx.ellipse(0,by,hw*.68,Math.max(.01,o*.24*u),0,0,7);ctx.fill();
+    if(o>.35&&c>0){ctx.fillStyle='#fff';roundRect(ctx,-.075*u,cy+T*-.75-.02*u,.15*u,.15*u,.04*u);ctx.fill()}
+    ctx.restore();ctx.lineWidth=.075*u;ctx.stroke(mp);ctx.globalAlpha=1;
+  }
+  ctx.restore();
+}
+const view={k:1,y:.42};
+let napEyes=false;
+const cyOf=()=>S.body?.42:.46;
+
 /* ============ メインループ ============ */
 function resize(){
   DPR=1;W=cv.width=Math.round(innerWidth*DPR);H=cv.height=Math.round(innerHeight*DPR);
-  u=Math.min(W,H)*.2;for(const oc of ocs)oc.width=oc.height=Math.ceil(u*2.8);
+  u=Math.min(W,H)*(S.body?.155:.2);for(const oc of ocs)oc.width=oc.height=Math.ceil(u*2.8);
 }
 addEventListener('resize',resize);resize();
 
@@ -367,9 +496,10 @@ function frame(now){
   /* 物理(バネ)を細かく刻んで積分: 行き過ぎて戻る「フォロースルー」が自然に出る */
   const [k,d]=SPD[MOOD[mood].spd||'norm'];
   updateGaze(now);
+  if(sleeping!==napEyes){napEyes=sleeping;sym.forEach((x,i)=>{x.want=sleeping?'u':MOOD[mood].sym?.[i]||null})}
   const n=Math.ceil(dt*240),h=dt/n;
   for(let s=0;s<n;s++){
-    spring(cur.L,vel.L,tgt.L,k,d,h);spring(cur.R,vel.R,tgt.R,k,d,h);spring(cur.f,vel.f,tgt.f,k*.7,d,h);
+    spring(cur.L,vel.L,tgt.L,k,d,h);spring(cur.R,vel.R,tgt.R,k,d,h);spring(cur.f,vel.f,tgt.f,k*.7,d,h);spring(cur.m,vel.m,tgt.m,k,d,h);spring(cur.b,vel.b,tgt.b,k*.6,d*.85,h);wiggle(h);
     const ga=1500*(gtx-gx)-75*gvx;gvx+=ga*h;gx+=gvx*h;const gb=1500*(gty-gy)-75*gvy;gvy+=gb*h;gy+=gvy*h;
     const ha=40*(gx-hx)-11*hvx;hvx+=ha*h;hx+=hvx*h;const hb=40*(gy-hy)-11*hvy;hvy+=hb*h;hy+=hvy*h;
     for(const s2 of sym){const tg=s2.want===s2.name?(s2.name?1:0):0;const a=300*(tg-s2.mix)-20*s2.v;s2.v+=a*h;s2.mix+=s2.v*h;if(s2.want!==s2.name&&s2.mix<.05){s2.name=s2.want;s2.mix=0;s2.v=0}}
@@ -382,6 +512,7 @@ function frame(now){
   if(babbling&&!RM&&now>=nextSyl){talkKick=rr(.05,.1);nextSyl=now+rr(120,220)} /* 赤ちゃん語に合わせて口(目)が動く */
   if(talking&&!RM){const lv=voiceLevel();talkKick=Math.max(talkKick,Math.min(.11,lv*.35));if(now>=nextEmph&&lv>.25){emph=1;nextEmph=now+rr(1500,3200)}}
   if(listening&&!talking&&!RM&&mic.level>.03)talkKick=Math.max(talkKick,-Math.min(.06,mic.level*.6)); /* 聞いている時は声に合わせて目が少し大きくなる */
+  lipTick(now,dt);
   talkKick*=Math.exp(-dt*14);emph*=Math.exp(-dt*5);
   /* 演出 */
   const M=MOOD[mood];
@@ -401,20 +532,33 @@ function frame(now){
   }
   /* 描画 */
   ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);
-  ctx.globalAlpha=Math.max(.2,Math.min(1,cur.f.dim));
-  ctx.translate(W/2+fx,H*.46+fy);ctx.rotate(tilt*Math.PI/180);
-  const ex=.88*u*cur.f.gap,ox=gx*u*.45,oy=gy*u*.3;
+  const panel=pal.classList.contains('on')||setp.classList.contains('on'),vk=Math.min(1,dt*7); /* パネルを開いている間は、隠れないよう上に小さく */
+  view.k+=((panel?.62:1)-view.k)*vk;view.y+=((panel?.28:cyOf())-view.y)*vk;
+  ctx.translate(W/2,H*view.y);ctx.scale(view.k,view.k);
+  if(S.body)drawFeet(fx,fy,tilt);
+  ctx.translate(fx,fy);
+  if(S.body){
+    const pv=(2.4-2*smooth(20,60,Math.abs(tilt)))*u; /* 小さな傾きは足元、大きな回転は体の中心で回す */
+    ctx.translate(0,pv);ctx.rotate(tilt*Math.PI/180);ctx.translate(0,-pv);
+    const br=sleeping?.03*Math.sin(t*1.5):.014*Math.sin(t*1.75),sy=clamp(1+br+cur.b.sy-sq*.45-clamp(vel.f.y*.035,-.1,.1),.7,1.3);
+    ctx.translate(0,2.45*u);ctx.scale(1/Math.sqrt(sy),sy);ctx.translate(0,-2.45*u);
+    drawTorso();
+  }else ctx.rotate(tilt*Math.PI/180);
+  const ex=.88*u*cur.f.gap,ox=gx*u*(S.body?.3:.45),oy=gy*u*(S.body?.2:.3);
   /* ほっぺ */
-  if(cur.f.cheek>.02)for(const sd of[-1,1]){ctx.save();ctx.translate(sd*(ex+.12*u)+ox*.5,.82*u+oy*.5);ctx.scale(1,.45);const g=ctx.createRadialGradient(0,0,0,0,0,.42*u);g.addColorStop(0,'rgba(255,143,163,.85)');g.addColorStop(1,'rgba(255,143,163,0)');ctx.globalAlpha=Math.min(1,cur.f.cheek)*Math.max(.2,cur.f.dim);ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,.42*u,0,7);ctx.fill();ctx.restore()}
-  ctx.globalAlpha=Math.max(.2,Math.min(1,cur.f.dim));
+  if(cur.f.cheek>.02)for(const sd of[-1,1]){ctx.save();ctx.translate(sd*(ex+.5*u)+ox*.6,.88*u+oy*.6);ctx.scale(1,.45);const g=ctx.createRadialGradient(0,0,0,0,0,.42*u);g.addColorStop(0,'rgba(255,150,165,1)');g.addColorStop(.45,'rgba(255,150,165,.75)');g.addColorStop(1,'rgba(255,143,163,0)');ctx.globalAlpha=clamp(cur.f.cheek*1.3,0,1);ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,.42*u,0,7);ctx.fill();ctx.restore()}
+  ctx.globalAlpha=1;
   [cur.L,cur.R].forEach((p,i)=>{
     const sd=i?1:-1,x=sd*ex+p.dx*u+ox,y=p.dy*u+oy,s=sym[i];
     const mix=s.name?Math.max(0,s.mix):0,vis=s.name?Math.max(0,1-Math.min(1,s.mix)):1;
     drawEye(i,p,x,y,s.name?0:b,sq,vis);
     if(s.name)drawSym(s.name,mix,x,y,t,sd);
   });
+  drawMouth(ox*.8,1.1*u+oy*.8,t);
+  if(S.body)drawArms(t);
+  if(cur.f.dim<.99){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1-Math.max(.2,cur.f.dim);ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);ctx.restore()}
   /* ?マーク・怒りマーク */
-  if(deco.q>.02){ctx.save();ctx.globalAlpha*=deco.q;ctx.fillStyle=EYE;ctx.font=`700 ${.7*u}px "Zen Maru Gothic",sans-serif`;ctx.textAlign='center';ctx.translate(ex+.95*u,-1.05*u+Math.sin(t*3)*.05*u);ctx.rotate(.2+Math.sin(t*2)*.1);ctx.fillText('?',0,0);ctx.restore()}
+  if(deco.q>.02){ctx.save();ctx.globalAlpha*=deco.q;ctx.fillStyle=EYE;ctx.font=`700 ${.7*u}px "Zen Maru Gothic",sans-serif`;ctx.textAlign='center';ctx.translate(ex+1.5*u,-1.15*u+Math.sin(t*3)*.05*u);ctx.rotate(.2+Math.sin(t*2)*.1);ctx.fillText('?',0,0);ctx.restore()}
   if(deco.anger>.02){ctx.save();ctx.globalAlpha*=deco.anger;ctx.strokeStyle=RED;ctx.lineCap='round';ctx.translate(-(ex+.85*u),-.95*u);const s=(1+.12*Math.sin(t*10))*.22*u;ctx.scale(s,s);ctx.lineWidth=.3;for(let r=0;r<4;r++){ctx.rotate(Math.PI/2);ctx.beginPath();ctx.moveTo(.35,-1);ctx.quadraticCurveTo(.35,-.35,1,-.35);ctx.stroke()}ctx.restore()}
   drawParts(dt,t);
   petDraw(dt,t);
@@ -460,21 +604,21 @@ function playSeq(steps){
 }
 const ACTS={
   /* ぴょんぴょん跳ねる */
-  hop:()=>{const st=[{mood:'happy',back:2200,ms:10}];for(let i=0;i<3;i++)st.push({o:{L:{h:.8,w:1.1},f:{y:.04}},ms:110},{o:{L:{h:1.15,w:.9},f:{y:-.16}},ms:190,chirp:'pop'},{o:{L:{h:.86,w:1.08},f:{y:.03}},ms:110});st.push({o:null,ms:200});return st},
+  hop:()=>{const st=[{mood:'happy',back:2200,ms:10}];for(let i=0;i<3;i++)st.push({o:{L:{h:.8,w:1.1},f:{y:.04}},ms:110},{o:{L:{h:1.12,w:.94},f:{y:-.45},b:{aL:1,aR:1},m:{w:1,c:1,o:.9}},ms:210,chirp:'pop'},{o:{L:{h:.86,w:1.08},f:{y:.03}},ms:110});st.push({o:null,ms:200});return st},
   /* 画面の外に隠れて、片目だけのぞく */
-  peek:()=>{const sd=Math.random()<.5?-1:1,off=W/2/u+1.7,half=W/2/u+.5;return[{gaze:[sd,0],ms:250},{o:{f:{x:sd*off}},ms:900},{o:{f:{x:sd*off}},ms:700},{o:{f:{x:sd*half,tilt:-sd*12},L:{shine:.9}},gaze:[-sd,0],chirp:'question',ms:1100},{o:{f:{x:sd*off}},ms:600},{o:{f:{x:0}},mood:'happy',back:1600,chirp:'happy',ms:900}]},
+  peek:()=>{const sd=Math.random()<.5?-1:1,off=W/2/u+3.2,half=W/2/u+.5;return[{gaze:[sd,0],ms:250},{o:{f:{x:sd*off}},ms:900},{o:{f:{x:sd*off}},ms:700},{o:{f:{x:sd*half,tilt:-sd*12},L:{shine:.9}},gaze:[-sd,0],chirp:'question',ms:1100},{o:{f:{x:sd*off}},ms:600},{o:{f:{x:0}},mood:'happy',back:1600,chirp:'happy',ms:900}]},
   /* 目をぐるっと回す */
   roll:()=>{const st=[];for(let i=0;i<=12;i++){const a=-Math.PI/2+i*Math.PI*2/12;st.push({gaze:[Math.cos(a)*.9,Math.sin(a)*.8],ms:85})}st.push({mood:'smug',back:1500,ms:600});return st},
   /* くるっと1回転して目が回る */
-  spin:()=>[{o:{L:{h:.85},f:{y:.03}},ms:160},{o:{f:{tilt:360}},chirp:'surprise',ms:900},{o:null,fn:()=>{cur.f.tilt-=360},mood:'dizzy',back:1800,ms:1900}],
+  spin:()=>[{o:{L:{h:.85},f:{y:.03}},ms:160},{o:{f:{tilt:360,y:-.25},b:{aL:.6,aR:.6},m:{o:.8,w:.7,c:.6}},chirp:'surprise',ms:900},{o:null,fn:()=>{cur.f.tilt-=360},mood:'dizzy',back:1800,ms:1900}],
   /* うとうと → はっ */
   nod:()=>[{o:{L:{up:.45}},ms:1000},{o:{L:{up:.68},f:{y:.05}},ms:1000},{o:{L:{up:.86,upC:.3},f:{y:.1,tilt:7}},ms:1100},{o:{L:{h:1.22,w:1.06},f:{y:-.05}},mood:'surprised',back:1200,chirp:'surprise',ms:350},{o:null,gaze:[-.6,0],ms:500},{gaze:[.6,0],ms:500},{gaze:[0,0],mood:'shy',back:1400,ms:600}],
   /* より目 */
-  cross:()=>[{gaze:[0,0],o:{L:{dx:.3,w:.9},R:{dx:-.3,w:.9}},chirp:'pop',ms:1000},{o:{L:{dx:.3,lo:.34,loC:1},R:{dx:-.3,lo:.34,loC:1}},chirp:'giggle',ms:600},{o:null,ms:300}],
+  cross:()=>[{gaze:[0,0],o:{L:{dx:.3,w:.9},R:{dx:-.3,w:.9},m:{w:.6,c:.6,t:1}},chirp:'pop',ms:1000},{o:{L:{dx:.3,lo:.34,loC:1},R:{dx:-.3,lo:.34,loC:1}},chirp:'giggle',ms:600},{o:null,ms:300}],
   /* 左右交互にウインク */
   wave:()=>[{o:{L:{h:.08},R:{}},ms:170},{o:{L:{},R:{h:.08}},ms:170},{o:{L:{h:.08},R:{}},ms:170},{o:{L:{},R:{h:.08}},ms:170},{o:null,mood:'happy',back:1300,chirp:'happy',ms:500}],
   /* 音符を出して踊る */
-  dance:()=>{const st=[{mood:'happy',back:3400,chirp:'hum',ms:10}];for(let i=0;i<8;i++){const s2=i%2?1:-1;st.push({o:{L:{dy:s2*.14},R:{dy:-s2*.14},f:{tilt:s2*8,y:-.03}},fx:i%2?'note':null,ms:300})}st.push({o:null,ms:300});return st},
+  dance:()=>{const st=[{mood:'happy',back:3400,chirp:'hum',ms:10}];for(let i=0;i<8;i++){const s2=i%2?1:-1;st.push({o:{L:{dy:s2*.14},R:{dy:-s2*.14},f:{tilt:s2*8,y:-.05},b:{aL:i%2?.95:.2,aR:i%2?.2:.95},m:{c:1,o:.5}},fx:i%2?'note':null,ms:300})}st.push({o:null,ms:300});return st},
   /* 犬みたいにブルブルッ */
   shake:()=>{const st=[{o:{L:{h:.88,up:.2},f:{y:.03}},ms:250}];for(let i=0;i<8;i++)st.push({o:{L:{h:.88,up:.2},f:{x:(i%2?1:-1)*.22,tilt:(i%2?1:-1)*9}},fx:i%3===0?'tears':null,ms:70});st.push({o:null,mood:'happy',back:1300,chirp:'happy',ms:500});return st},
   /* 星を見上げてキラキラ */
@@ -485,6 +629,18 @@ const ACTS={
   sigh:()=>[{mood:'bored',back:2600,gaze:[0,.5],ms:1300},{o:{L:{up:.56},f:{y:.05}},chirp:'sleep',ms:1000},{o:null,ms:300}],
   /* ハートがあふれる(なかよしになってから) */
   hearts:()=>[{mood:'love',back:2200,chirp:'giggle',fx:'hearts',n:3,ms:700},{fx:'hearts',n:2,ms:1500}],
+  /* 手をふる */
+  bye:()=>{const st=[{mood:'happy',back:2600,ms:10}];for(let i=0;i<6;i++)st.push({o:{b:{aR:i%2?1.15:.7,aL:.15},f:{tilt:3}},ms:170});st.push({o:null,ms:200});return st},
+  /* ぱちぱち拍手 */
+  clap:()=>{const st=[{mood:'happy',back:2600,ms:10}];for(let i=0;i<8;i++)st.push({o:{b:{iL:1,iR:1,hx:i%2?.2:.85,hy:1.65}},chirp:i%2?'pop':null,ms:130});st.push({o:null,ms:200});return st},
+  /* ミルがいないいないばあ */
+  baa:()=>[{o:{b:{iL:1,iR:1,hx:.85,hy:.05,ear:.5},L:{h:.08,w:.3},m:{w:.4,c:.4,o:0}},ms:1500},{o:{b:{aL:1,aR:1,ear:-.5},L:{h:1.15,shine:1},m:{w:1.15,c:1,o:1.05},f:{y:-.2}},chirp:'giggle',fx:'sparkle',n:5,ms:900},{o:null,mood:'laugh',back:1500,ms:400}],
+  /* だっこして、と両手をのばす */
+  hug:()=>{const st=[{mood:'excited',back:2600,ms:10}];for(let i=0;i<4;i++)st.push({o:{b:{aL:i%2?.75:1.1,aR:i%2?.75:1.1},f:{y:i%2?0:-.1}},chirp:i===0?'question':null,ms:380});st.push({o:null,ms:200});return st},
+  /* 指しゃぶり */
+  suck:()=>{const st=[];for(let i=0;i<6;i++)st.push({o:{b:{iR:1,hx:.16,hy:i%2?1.28:1.36},m:{w:.35,c:0,o:.2},L:{up:.3}},ms:320});st.push({o:null,ms:200});return st},
+  /* おなかをぽんぽん */
+  tummy:()=>{const st=[];for(let i=0;i<6;i++)st.push({o:{b:{iL:1,iR:1,hx:.7,hy:i%2?1.8:2.02,sy:i%2?0:-.05},m:{w:.8,c:1}},chirp:i%2?null:'pop',ms:200});st.push({o:null,mood:'smug',back:1300,ms:300});return st},
   /* 何もないところに驚いて二度見 */
   startle:()=>[{gaze:[gSide*.8,.1],o:{L:{h:1.2,w:1.08}},mood:'surprised',back:900,fx:'bang',chirp:'surprise',ms:500},{gaze:[0,0],o:null,ms:350},{gaze:[gSide*.8,.1],mood:'nervous',back:1400,ms:900},{gaze:[0,0],mood:'shy',back:1200,ms:500}]
 };
@@ -497,17 +653,17 @@ function idleTick(now){
   nextIdle=now+(watched?rr(5000,11000):rr(14000,26000));
   const late=isNight();
   let acts=watched
-    ?['hop','peek','roll','spin','cross','wave','dance','shake','stars','boing','startle','bug','sneeze','hiccup','blip','blip']
-    :['scan','stretch','blip','double','sigh','nod','bug','hum','stars','peek'];
+    ?['hop','peek','roll','spin','cross','dance','shake','stars','boing','startle','bug','sneeze','hiccup','blip','bye','clap','baa','hug','suck','tummy']
+    :['scan','stretch','blip','double','sigh','nod','bug','hum','stars','peek','suck','tummy'];
   if(watched&&level()>=2)acts.push('hearts','hearts');
-  if(late)acts=acts.filter(a=>!['dance','shake','spin','hop','boing'].includes(a)).concat(['yawn','nod','nod']);
+  if(late)acts=acts.filter(a=>!['dance','shake','spin','hop','boing','clap'].includes(a)).concat(['yawn','nod','nod']);
   acts=acts.filter(a=>a!==lastAct2);
   const a=acts[Math.floor(Math.random()*acts.length)];lastAct2=a;
   if(ACTS[a]){playSeq(ACTS[a]());return}
   if(a==='scan')gazeSeq=[[-.75,rnd(.1),now],[.75,rnd(.1),now+800],[0,0,now+1600]];
   else if(a==='double')gazeSeq=[[gSide*.7,0,now],[0,0,now+260],[gSide*.75,-.05,now+700],[0,0,now+1900]];
   else if(a==='stretch'){setOverlay({L:{h:1.22,w:.86},f:{y:-.05}},450);setTimeout(()=>setOverlay({L:{h:.84,w:1.12},f:{y:.02}},220),460)}
-  else if(a==='yawn'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1}},900)}
+  else if(a==='yawn'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1},m:{w:.8,c:0,o:1},b:{aL:.9,aR:.9}},1200)}
   else if(a==='bug')spawnBug();
   else if(a==='hum')hum();
   else if(a==='hiccup')hiccup(2+Math.floor(Math.random()*2));
@@ -554,8 +710,8 @@ addEventListener('pointerup',()=>{pet=null});
 const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
 $('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
 function showCur(){$('cur').textContent=S.model?'今つながっているモデル: '+S.model+(S.search===false?'（検索なし）':''):'まだ接続していません'}
-function fillSet(){showCur();$('persona').value=S.persona;$('chatty').value=String(S.chatty);$('optFacing').checked=S.listenFacing;if(typeof drawVocab==='function')drawVocab();$('optSound').checked=S.sound;$('optSr').checked=S.srMode;$('optSense').checked=S.sense;$('optSenseTalk').checked=S.senseTalk;$('petStat').textContent=petStatText();drawMem();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
-function readSet(){S.persona=$('persona').value;S.chatty=+$('chatty').value;S.listenFacing=$('optFacing').checked;S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;S.sound=$('optSound').checked;S.srMode=$('optSr').checked;S.sense=$('optSense').checked;S.senseTalk=$('optSenseTalk').checked;saveS()}
+function fillSet(){showCur();$('optBody').checked=S.body;$('persona').value=S.persona;$('chatty').value=String(S.chatty);$('optFacing').checked=S.listenFacing;if(typeof drawVocab==='function')drawVocab();$('optSound').checked=S.sound;$('optSr').checked=S.srMode;$('optSense').checked=S.sense;$('optSenseTalk').checked=S.senseTalk;$('petStat').textContent=petStatText();drawMem();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
+function readSet(){S.body=$('optBody').checked;S.persona=$('persona').value;S.chatty=+$('chatty').value;S.listenFacing=$('optFacing').checked;S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;S.sound=$('optSound').checked;S.srMode=$('optSr').checked;S.sense=$('optSense').checked;S.senseTalk=$('optSenseTalk').checked;saveS()}
 $('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
 $('setbtn').addEventListener('click',()=>{pal.classList.remove('on');fillSet();setp.classList.toggle('on')});
 $('close').addEventListener('click',()=>setp.classList.remove('on'));
@@ -571,6 +727,7 @@ function arm(){
   applyOptions();
 }
 function applyOptions(){
+  resize();
   if(!armed)return;
   if(S.cam)cam.start();else cam.stop();
   if(S.cam&&S.sense&&cam.v)sense.load(cam.v,cam.files);
@@ -907,6 +1064,7 @@ function chirp(kind){
   if(!S.sound||!audio.ctx||talking)return;
   const c=audio.ctx;if(c.state==='suspended')c.resume();
   const vol=isNight()?.05:.12;
+  if(!['purr','hum','sad','sleep'].includes(kind))mouthPulse=.6;
   let t=c.currentTime+.02;
   if(kind==='sneeze'){ /* 「くしゅん」=短いノイズ */
     const n=Math.floor(c.sampleRate*.22),b=c.createBuffer(1,n,c.sampleRate),d=b.getChannelData(0);
@@ -1013,9 +1171,9 @@ function spawnBug(){const sd=Math.random()<.5?-1:1;bugE={x:sd*W*.55,y:rr(-.3,.15
 function hiccup(n=3){let d=0;for(let i=0;i<n;i++){setTimeout(()=>{if(talking||live.ws)return;chirp('hiccup');setOverlay({L:{h:1.14,w:.94},f:{y:-.06}},130);if(i===0)setMood('surprised',900)},d);d+=rr(1100,2000)}}
 function sneeze(){
   setMood('neutral');
-  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.3,h:.92},f:{y:.02}},420)},0);
-  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.45,h:.88},f:{y:.03}},420)},700);
-  setTimeout(()=>{chirp('sneeze');setOverlay({L:{h:.14,w:1.16},f:{y:.07}},220);for(let i=0;i<5;i++)emit('sparkle')},1450);
+  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.3,h:.92},f:{y:-.03},m:{w:.6,c:0,o:.6}},420)},0);
+  setTimeout(()=>{chirp('ha');setOverlay({L:{up:.45,h:.88},f:{y:-.06},m:{w:.7,c:0,o:.95}},420)},700);
+  setTimeout(()=>{chirp('sneeze');setOverlay({L:{h:.14,w:1.16},f:{y:.1},m:{w:.5,c:-.4,o:0},b:{iL:1,iR:1,hx:.3,hy:1.3}},260);for(let i=0;i<5;i++)emit('sparkle')},1450);
   setTimeout(()=>setMood('happy',1400),1900);
 }
 function hum(){chirp('hum');setMood('calm',2400)}
@@ -1033,7 +1191,7 @@ function petDraw(dt,t){
   }
   if(arrow&&now<arrow.until){
     const rot={right:0,down:Math.PI/2,left:Math.PI,up:-Math.PI/2}[arrow.dir];
-    ctx.save();ctx.translate(0,1.45*u);ctx.rotate(rot);ctx.fillStyle=ACC;ctx.globalAlpha=Math.min(1,(arrow.until-now)/300);
+    ctx.save();ctx.translate(0,1.95*u);ctx.rotate(rot);ctx.fillStyle=ACC;ctx.globalAlpha=Math.min(1,(arrow.until-now)/300);
     ctx.beginPath();ctx.moveTo(.55*u,0);ctx.lineTo(.1*u,-.35*u);ctx.lineTo(.1*u,-.14*u);ctx.lineTo(-.45*u,-.14*u);ctx.lineTo(-.45*u,.14*u);ctx.lineTo(.1*u,.14*u);ctx.lineTo(.1*u,.35*u);ctx.closePath();ctx.fill();ctx.restore();
   }
 }
@@ -1064,7 +1222,7 @@ function speak2(t,{rate=1.1,pitch=1.45}={}){
     if(!window.speechSynthesis||!S.sound){res();return}
     const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';
     const v=speechSynthesis.getVoices().find(v=>/^ja/i.test(v.lang));if(v)u.voice=v;
-    u.rate=rate;u.pitch=pitch;let done=false;const fin=()=>{if(!done){done=true;res()}};
+    u.rate=rate;u.pitch=pitch;let done=false;const fin=()=>{if(!done){done=true;lipStop();res()}};u.onstart=()=>lipStart(t);
     u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(1500,t.length*280));
     speechSynthesis.speak(u);
   });
@@ -1102,6 +1260,7 @@ const game={
       const dir=['left','right','up','down'][Math.floor(Math.random()*4)];
       arrow={dir,until:performance.now()+1600};
       gazeOverride={x:dir==='left'?-1:dir==='right'?1:0,y:dir==='up'?-1:dir==='down'?1:0,until:performance.now()+1600};
+      setOverlay({b:{left:{aL:.55},right:{aR:.55},up:{aL:1.1,aR:1.1},down:{aL:-.1,aR:-.1}}[dir]},1600);
       say.textContent='ホイ！';chirp('surprise');speak2('ホイ！',{rate:1.3,pitch:1.6});
       let best='none',score=0;const t1=performance.now();
       while(performance.now()-t1<1100){
@@ -1185,7 +1344,7 @@ const sense={
     if(this.held('laugh',smile>.6&&jaw>.28,now,450)){this.setExpr('大笑いしている',now);this.react('laugh',()=>{setMood('laugh',2200);chirp('giggle')},{cool:8000,talkOK:true})}
     else if(this.held('smile',smile>.5,now,400)){this.setExpr('笑顔',now);this.react('smile',()=>{setMood(lv?'happy':'shy',2000);if(!live.ws)chirp('happy')},{cool:7000,prob:[.55,.8,.9,.95][lv],talkOK:true})}
     if(this.held('surp',jaw>.38&&browUp>.38&&smile<.3,now,250)){this.setExpr('驚いた顔',now);this.react('surp',()=>{setMood('surprised',1600);chirp('surprise')},{cool:6000})}
-    if(this.held('yawn',jaw>.55&&smile<.25,now,1100)){this.setExpr('あくびをしている',now);this.react('yawn',()=>{setMood('sleepy',2800);setOverlay({L:{up:.4,h:1.12},f:{y:-.03}},1100);chirp('sleep')},{cool:25000,prob:.75,delay:[1200,2400]})}
+    if(this.held('yawn',jaw>.55&&smile<.25,now,1100)){this.setExpr('あくびをしている',now);this.react('yawn',()=>{setMood('sleepy',2800);setOverlay({L:{up:.4,h:1.12},f:{y:-.03},m:{w:.8,c:0,o:1},b:{aL:.9,aR:.9}},1300);chirp('sleep')},{cool:25000,prob:.75,delay:[1200,2400]})}
     if(this.held('tongue',g('tongueOut')>.35,now,300)){this.setExpr('舌を出している',now);this.react('tongue',()=>{setMood('laugh',2000);chirp('giggle')},{cool:8000})}
     if(this.held('puff',g('cheekPuff')>.45&&smile<.3,now,500)){this.setExpr('ほっぺを膨らませている',now);this.react('puff',()=>{setMood('pout',2200);chirp('pop')},{cool:8000})}
     if(this.held('sad',(browDown>.45||(g('browInnerUp')>.45&&frown>.2))&&smile<.15,now,1500)){this.setExpr('悲しそう、または困った顔',now);this.react('sad',()=>{setMood('sad',2600);chirp('sad')},{cool:15000,talkOK:true})}
@@ -1240,7 +1399,7 @@ const sense={
     /* 手を振る = 開いた手が左右に往復 */
     if(name==='Open_Palm'&&this.hand.length>4&&reversals(this.hand.map(x=>x[1]),.04)>=2){
       this.hand=[];const justCame=now-this.presentSince<20000;
-      this.react('wave',()=>{playSeq(ACTS.hop());chirp('happy');note(justCame?'やっほー！':'ばいばい？またね！',2500)},{cool:8000,talkOK:true});return;
+      this.react('wave',()=>{playSeq(ACTS.bye());chirp('happy');note(justCame?'やっほー！':'ばいばい？またね！',2500)},{cool:8000,talkOK:true});return;
     }
     if(this.gestN<2)return;
     const map={
@@ -1266,18 +1425,19 @@ const sense={
 
 /* ============ 赤ちゃんモード: 言葉は分かるけど、まだ話せない ============ */
 let babbling=false,offer=null;
-const BABY_ACTIONS=['none','hop','dance','spin','peek','hearts','stars','boing','cross','shake','laugh','cry','sleep','sneeze','hum','hide'];
+const BABY_ACTIONS=['none','hop','dance','spin','peek','hearts','stars','boing','cross','shake','laugh','cry','sleep','sneeze','hum','hide','wave','clap','peekaboo_self','hug','thumbsuck','tummy'];
 /* 赤ちゃん語を高い声で読み上げる(端末の読み上げ機能・無料) */
 function babble(t){
   t=String(t||'').replace(/[^\u3040-\u30ffー〜！？!?…、。]/g,'').slice(0,16);
   if(!t)return;
   say.textContent=t;fadeCaps(4000);
-  if(!S.sound||!window.speechSynthesis){chirp('happy');return}
+  if(!S.sound||!window.speechSynthesis){lipStart(t);chirp('happy');return}
   ear.pause();babbling=true;
   const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';
   const v=speechSynthesis.getVoices().find(v=>/^ja/i.test(v.lang));if(v)u.voice=v;
   u.pitch=2;u.rate=1.05;u.volume=isNight()?.45:1;
-  let done=false;const fin=()=>{if(done)return;done=true;babbling=false;ear.resume()};
+  let done=false;const fin=()=>{if(done)return;done=true;babbling=false;lipStop();ear.resume()};
+  u.onstart=()=>lipStart(t);
   u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(2000,t.length*350));
   try{speechSynthesis.cancel();speechSynthesis.speak(u)}catch{fin()}
 }
@@ -1309,6 +1469,7 @@ function babyAct(r,heard){
     else if(a==='sneeze')sneeze();
     else if(a==='hum')hum();
     else if(a==='hide')playSeq(ACTS.peek());
+    else if({wave:1,peekaboo_self:1,thumbsuck:1}[a])playSeq(ACTS[{wave:'bye',peekaboo_self:'baa',thumbsuck:'suck'}[a]]());
     else if(ACTS[a])playSeq(ACTS[a]());
     if(r.babble)setTimeout(()=>babble(r.babble),a&&a!=='none'?300:0);
     else if(!a||a==='none')chirp(['happy','question','purr','pop'][Math.floor(Math.random()*4)]);
@@ -1339,6 +1500,7 @@ const brain={
 - babble: 赤ちゃんの声だけ。例「あー！」「うー？」「ばぶ」「だぁ！」「きゃっきゃ」「んまんま」「ぶー」「えへへ」「あうあう」「ふぇ…」。ひらがな2〜8文字。普通の言葉や文は絶対に使わない。ただし「話せる言葉」にある言葉だけは、たどたどしく混ぜてよい(例「ぱぱ！」「みる、すき」)。黙っていたいときは空にする。
 - answer: はい/いいえで答えられる質問なら yes か no(うなずく/首をふる)。分からないこと・難しいこと(ニュース、計算、天気など)は dontknow(首をかしげる)。それ以外は none。
 - expression と action で気持ちを豊かに表す。ほめられたら喜んで跳ねる、怒られたらしょんぼり・泣く、遊ぼうと言われたらはしゃぐ、歌って・踊ってと言われたら踊る、眠いねと言われたら眠そうにする、など。同じ反応ばかりにならないように変化をつける。
+- 身体は丸くて、短い手足と葉っぱみたいな耳がある。wave=手をふる(こんにちは・ばいばい)、clap=拍手、hug=抱っこしてと両手をのばす、tummy=おなかをぽんぽん(お腹・ごはんの話)、thumbsuck=指しゃぶり(眠い・甘えたい)、peekaboo_self=ミルがいないいないばあをして見せる。
 - look: 「あっちを見て」「上に何かいる」など方向を言われたらその方向。家族を見るなら user。
 - game: 「いないいないばあ」「あっち向いてホイ」をしようと言われたら、または遊びに誘われて乗り気なら。
 - learn_word: 家族が「〇〇って言ってごらん」のように言葉を教えてくれたときだけ、その言葉をひらがなで短く。
@@ -1388,13 +1550,13 @@ const brain={
 /* 耳: 赤ちゃんモードでは「ねえミル」がなくても、ミルを見ながら話しかければ聞く */
 const ear={
   rec:null,on:false,paused:false,win:0,
-  wanted(){return !!SR&&armed&&S.persona==='baby'&&!!S.key&&!game.mode&&!this.paused&&!babbling&&(!S.cam||!S.gate||present())},
+  wanted(){return !this.denied&&!!SR&&armed&&S.persona==='baby'&&!!S.key&&!game.mode&&!this.paused&&!babbling&&(!S.cam||!S.gate||present())},
   sync(){if(this.wanted())this.start();else this.stop()},
   start(){
     if(this.on||!SR)return;
     const r=new SR();r.lang='ja-JP';r.continuous=true;r.interimResults=true;
     r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];this.heard(x[0].transcript,x.isFinal)}};
-    r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){setStat('マイクが許可されませんでした');S.persona='talk';saveS();this.stop()}};
+    r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){setStat('マイクが許可されていないので、声が聞こえません。Chromeのサイト設定でマイクを許可してください');this.denied=true;this.stop()}};
     r.onend=()=>{this.on=false;this.rec=null;if(this.wanted())setTimeout(()=>this.start(),300);else if(!live.ws)micDot.dataset.s=''};
     try{r.start();this.rec=r;this.on=true;micDot.dataset.s='wake'}catch{this.on=false}
   },
@@ -1434,12 +1596,12 @@ function initiative(){
   if(isNight())kinds.push('sleepy','sleepy');
   const k=pick(kinds);
   gazeOverride={x:cam.seen()?cam.fx:0,y:0,until:now+2500};
-  if(k==='call'){setMood('excited',2400);playSeq(ACTS.hop());setTimeout(()=>babble(name&&Math.random()<.6?name+'！':pick(['あー！','うー！','ばぶ！','だぁ！','あーうー！'])),500)}
+  if(k==='call'){setMood('excited',2400);playSeq(ACTS[pick(['hop','bye','hug'])]());setTimeout(()=>babble(name&&Math.random()<.6?name+'！':pick(['あー！','うー！','ばぶ！','だぁ！','あーうー！'])),500)}
   else if(k==='coo'){setMood(level()>=2?'love':'happy',2600);chirp('purr');setTimeout(()=>babble(pick(['えへへ','きゃっ','あうー','んふふ'])),400)}
   else if(k==='curious'){setMood('curious',2400);chirp('question');setTimeout(()=>babble(pick(['うー？','あ？','んー？'])),300)}
-  else if(k==='show'){playSeq(ACTS[pick(['spin','dance','boing','hop'])]());setTimeout(()=>{if(!babbling){setMood('smug',2200);babble(pick(['きゃっ！','だぁ！','ふふん']))}},2600)}
+  else if(k==='show'){playSeq(ACTS[pick(['spin','dance','baa','clap','tummy'])]());setTimeout(()=>{if(!babbling){setMood('smug',2200);babble(pick(['きゃっ！','だぁ！','ふふん']))}},2600)}
   else if(k==='play'){setMood('excited',3000);playSeq(ACTS.boing());offer={until:now+25000};ear.win=now+25000;setTimeout(()=>babble(vocab.includes('あそぼ')?'あそぼ？':pick(['んー！んー！','あー、あー！','あそ…ぶ？'])),600)}
-  else if(k==='sleepy'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1}},900);setTimeout(()=>babble('ふぁ…'),300)}
+  else if(k==='sleepy'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1},m:{w:.8,c:0,o:1},b:{aL:.9,aR:.9}},1200);setTimeout(()=>babble('ふぁ…'),300)}
 }
 setInterval(()=>{
   if(S.persona!=='baby'||!S.chatty||!armed||!S.key)return;
@@ -1460,9 +1622,16 @@ hit.addEventListener('click',()=>{
   if(first&&!S.key){setp.classList.add('on');fillSet();setStat('最初にGeminiのAPIキーを入れて「保存」を押してください');return}
   if(wake())return;
   if(game.mode){game.stop();return}                         /* 遊びの途中でタップ → やめる */
+  if(!talking&&!live.ws&&!listening&&!babbling){
+    const px=(ptr.x-W/2)/u,py=(ptr.y-H*cyOf())/u;
+    if(S.body&&Math.abs(px)<1.4&&py>1.4&&py<2.6){ /* おなかをつつくと、くすぐったがる */
+      if(seqActive)seqStop();setMood('laugh',1900);chirp('giggle');setOverlay({b:{iL:1,iR:1,hx:.6,hy:1.85,sy:-.13},f:{tilt:rnd(8)}},420);addAff(1,'tickle',30000);return}
+    if(S.body&&py<-1.1&&py>-2.5&&Math.abs(px)>.7&&Math.abs(px)<2.4){wig.ev+=16;chirp('pop');setMood('surprised',900);return} /* 耳をさわると、ぴくっ */
+  }
   if(S.persona==='baby'){                                    /* 赤ちゃん: タップすると「なあに？」と聞く体勢に */
     if(babbling){try{speechSynthesis.cancel()}catch{}return}
-    ear.win=performance.now()+20000;ear.paused=false;ear.sync();setOverlay({L:{h:1.12}},220);setMood('listen',4000);chirp('pop');return;
+    ear.win=performance.now()+20000;ear.paused=false;ear.sync();
+    setOverlay({L:{h:1.12}},220);setMood('listen',4000);chirp('pop');return;
   }
   if(talking){audio.stop();talking=false;return}          /* 話している途中でタップ → 止める */
   if(live.ws||listening){live.close();return}             /* 会話中・接続中にタップ → 会話を終える */
@@ -1485,7 +1654,7 @@ showTools();
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();ear.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
 
-window.__mil={sense,brain,babyAct,initiative,ear,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
+window.__mil={wig,lip,lipStart,babble,nap:v=>{sleeping=v;retarget(performance.now())},sense,brain,babyAct,initiative,ear,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{}); /* ホーム画面にアプリとして追加できるように */
 fillSet();
 scheduleBlink(performance.now());
