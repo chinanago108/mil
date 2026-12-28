@@ -92,7 +92,14 @@ body.busy #ring{opacity:1}
       <input id="key" type="password" placeholder="Google AI Studioで作ったキー" spellcheck="false">
     </label>
     <small>キーはこのタブレットのブラウザにだけ保存され、Googleとの通信以外には使いません。<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">キーを作る（Google AI Studio）</a>。支払い情報を登録しなければ料金はかかりません。</small>
-    <label class="f">声
+    <label class="f">キャラクター
+      <select id="persona"><option value="baby">赤ちゃん（言葉は分かるけど、まだ話せない）</option><option value="talk">おしゃべり（Geminiの声で会話する）</option></select>
+    </label>
+    <label class="f">自分から話しかける頻度
+      <select id="chatty"><option value="0">しない</option><option value="1">少なめ（8分に1回くらい）</option><option value="2">ふつう（3分に1回くらい）</option><option value="3">多め（1分半に1回くらい）</option></select>
+    </label>
+    <label class="c"><input id="optFacing" type="checkbox">ミルを見ながら話しかけたら、「ねえミル」なしでも聞く（赤ちゃんのとき）</label>
+    <label class="f">声（おしゃべりのとき）
       <select id="voice"></select>
     </label>
     <label class="c"><input id="optWake" type="checkbox">「ねえミル」と呼ぶと起きる</label>
@@ -111,6 +118,9 @@ body.busy #ring{opacity:1}
     <div id="petStat"></div>
     <small>ミルが覚えていること（このタブレットの中にだけ保存されます）</small>
     <ul id="memList"></ul>
+    <small>ミルが話せる言葉（「〇〇って言ってごらん」で教えられます）</small>
+    <div id="vocab"></div>
+    <div class="row"><button type="button" id="vocabClear" class="btn sub">言葉を忘れさせる</button></div>
     <div class="row"><button type="button" id="memClear" class="btn sub">ぜんぶ忘れさせる</button></div>
     <div class="row"><button type="submit" class="btn">保存</button><button type="button" id="test" class="btn sub">試しに話す</button><button type="button" id="close" class="btn sub">閉じる</button></div>
     <div id="stat" aria-live="polite"></div>
@@ -181,7 +191,7 @@ let ptr={x:0,y:0,t:-1e9},pet=null,petted=false,suppressClick=false;
 let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle=performance.now()+15000;
 
 /* 設定(このブラウザにだけ保存) */
-const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true,srMode:true,sense:true,senseTalk:true};
+const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true,srMode:true,sense:true,senseTalk:true,persona:'baby',chatty:2,listenFacing:true,tmodel:''};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
 if(S.model==='gemini-2.5-flash-native-audio-preview-12-2025')S.model=''; /* 旧初期値は自動選択に戻す */
@@ -369,6 +379,7 @@ function frame(now){
   const b=blinkVal(dt);
   /* 話している時: 音節ごとの小さな潰れ+ときどき強調 */
   /* 話している時: 実際の声の大きさで目が弾む + ときどき強調 */
+  if(babbling&&!RM&&now>=nextSyl){talkKick=rr(.05,.1);nextSyl=now+rr(120,220)} /* 赤ちゃん語に合わせて口(目)が動く */
   if(talking&&!RM){const lv=voiceLevel();talkKick=Math.max(talkKick,Math.min(.11,lv*.35));if(now>=nextEmph&&lv>.25){emph=1;nextEmph=now+rr(1500,3200)}}
   if(listening&&!talking&&!RM&&mic.level>.03)talkKick=Math.max(talkKick,-Math.min(.06,mic.level*.6)); /* 聞いている時は声に合わせて目が少し大きくなる */
   talkKick*=Math.exp(-dt*14);emph*=Math.exp(-dt*5);
@@ -416,7 +427,7 @@ function frame(now){
 /* ============ 省エネモード ============ */
 function isNight(){const h=new Date().getHours();return h>=22||h<6}
 function fps(now){
-  if(talking||listening||busy||live.ws||game.mode||bugE||seqActive||pal.classList.contains('on')||setp.classList.contains('on')||now-ptr.t<3000||now-lastAct<20000)return 60;
+  if(talking||listening||busy||live.ws||game.mode||bugE||seqActive||babbling||pal.classList.contains('on')||setp.classList.contains('on')||now-ptr.t<3000||now-lastAct<20000)return 60;
   if(sleeping)return isNight()?6:10;
   return 24;
 }
@@ -543,13 +554,13 @@ addEventListener('pointerup',()=>{pet=null});
 const VOICES=[['Leda','若々しい'],['Zephyr','明るい'],['Puck','元気'],['Aoede','さわやか'],['Laomedeia','はずむ'],['Sadachbia','いきいき'],['Achernar','やわらか'],['Despina','なめらか'],['Sulafat','あたたか'],['Kore','しっかり']];
 $('voice').innerHTML=VOICES.map(([k,v])=>`<option value="${k}">${v}（${k}）</option>`).join('');
 function showCur(){$('cur').textContent=S.model?'今つながっているモデル: '+S.model+(S.search===false?'（検索なし）':''):'まだ接続していません'}
-function fillSet(){showCur();$('optSound').checked=S.sound;$('optSr').checked=S.srMode;$('optSense').checked=S.sense;$('optSenseTalk').checked=S.senseTalk;$('petStat').textContent=petStatText();drawMem();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
-function readSet(){S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;S.sound=$('optSound').checked;S.srMode=$('optSr').checked;S.sense=$('optSense').checked;S.senseTalk=$('optSenseTalk').checked;saveS()}
+function fillSet(){showCur();$('persona').value=S.persona;$('chatty').value=String(S.chatty);$('optFacing').checked=S.listenFacing;if(typeof drawVocab==='function')drawVocab();$('optSound').checked=S.sound;$('optSr').checked=S.srMode;$('optSense').checked=S.sense;$('optSenseTalk').checked=S.senseTalk;$('petStat').textContent=petStatText();drawMem();$('key').value=S.key;$('voice').value=S.voice;$('model').value=S.model;$('optWake').checked=S.wake;$('optGate').checked=S.gate;$('optCam').checked=S.cam;$('optDuplex').checked=S.duplex;$('optGate').disabled=!S.cam}
+function readSet(){S.persona=$('persona').value;S.chatty=+$('chatty').value;S.listenFacing=$('optFacing').checked;S.key=$('key').value.trim();S.voice=$('voice').value;S.model=$('model').value.trim();S.wake=$('optWake').checked;S.gate=$('optGate').checked;S.cam=$('optCam').checked;S.duplex=$('optDuplex').checked;S.sound=$('optSound').checked;S.srMode=$('optSr').checked;S.sense=$('optSense').checked;S.senseTalk=$('optSenseTalk').checked;saveS()}
 $('optCam').addEventListener('change',()=>{$('optGate').disabled=!$('optCam').checked});
 $('setbtn').addEventListener('click',()=>{pal.classList.remove('on');fillSet();setp.classList.toggle('on')});
 $('close').addEventListener('click',()=>setp.classList.remove('on'));
 setp.addEventListener('submit',e=>{e.preventDefault();readSet();setStat('保存しました');arm();applyOptions()});
-$('test').addEventListener('click',()=>{readSet();arm();if(!S.key){setStat('先にAPIキーを入れてください');return}setp.classList.remove('on');live.open('こんにちは！ひとことで自己紹介して。')});
+$('test').addEventListener('click',()=>{readSet();arm();if(!S.key){setStat('先にAPIキーを入れてください');return}setp.classList.remove('on');if(S.persona==='baby')brain.think('こんにちは、ミル！元気？');else live.open('こんにちは！ひとことで自己紹介して。')});
 
 /* ============ 起動(最初のタップで音とマイクを使えるようにする) ============ */
 let armed=false;
@@ -564,6 +575,7 @@ function applyOptions(){
   if(S.cam)cam.start();else cam.stop();
   if(S.cam&&S.sense&&cam.v)sense.load(cam.v,cam.files);
   wakeWord.sync();
+  if(typeof ear!=='undefined'){if(S.persona==='baby')ear.sync();else ear.stop()}
 }
 
 /* ============ 音声の再生(Geminiの声) と 口の動き ============ */
@@ -777,7 +789,7 @@ const WAKE_RAW=/(ねえ|ねぇ|ねー|ネエ|ネー|ね)\s*[、,]?\s*(ミル|み
 function norm(t){return t.replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/見る/g,'みる').replace(/[\s、,。!！?？・]/g,'')}
 const wakeWord={
   rec:null,on:false,hit:null,hitT:0,
-  wanted(){return !!SR&&S.wake&&armed&&!live.ws&&!game.mode&&!!S.key&&(!S.cam||!S.gate||present())},
+  wanted(){return !!SR&&S.persona!=='baby'&&S.wake&&armed&&!live.ws&&!game.mode&&!!S.key&&(!S.cam||!S.gate||present())},
   sync(){if(this.wanted())this.start();else this.stop()},
   start(){
     if(this.on||!SR)return;
@@ -915,7 +927,7 @@ function chirp(kind){
 }
 
 /* ============ ペット: なかよし度・日数・記憶 ============ */
-const PS={first:Date.now(),aff:0,lastSeen:Date.now(),greet:'',mile:0,mem:[]};
+const PS={first:Date.now(),aff:0,lastSeen:Date.now(),greet:'',mile:0,mem:[],vocab:[]};
 try{Object.assign(PS,JSON.parse(localStorage.getItem('mil-pet')||'{}'))}catch{}
 function savePS(){try{localStorage.setItem('mil-pet',JSON.stringify(PS))}catch{}}
 savePS();
@@ -1183,6 +1195,7 @@ const sense={
 
     /* ---- 視線 ---- */
     const facing=Math.abs(yaw)<.14&&this.pitch0!=null&&Math.abs(pitch-this.pitch0)<.15;
+    if(facing)this.facingT=now;
     if(this.held('look',facing,now,2500))this.react('look',()=>{ /* 見つめられると見つめ返し、長いと照れてそらす */
       if(lv===0){setMood('shy',1800);gazeOverride={x:gSide*.6,y:.3,until:performance.now()+1200}}
       else{setMood('happy',1800);setTimeout(()=>{if(!talking&&!live.ws){setMood('shy',1500);gazeOverride={x:gSide*.5,y:.25,until:performance.now()+900}}},2600)}
@@ -1250,6 +1263,196 @@ const sense={
   }
 };
 
+
+/* ============ 赤ちゃんモード: 言葉は分かるけど、まだ話せない ============ */
+let babbling=false,offer=null;
+const BABY_ACTIONS=['none','hop','dance','spin','peek','hearts','stars','boing','cross','shake','laugh','cry','sleep','sneeze','hum','hide'];
+/* 赤ちゃん語を高い声で読み上げる(端末の読み上げ機能・無料) */
+function babble(t){
+  t=String(t||'').replace(/[^\u3040-\u30ffー〜！？!?…、。]/g,'').slice(0,16);
+  if(!t)return;
+  say.textContent=t;fadeCaps(4000);
+  if(!S.sound||!window.speechSynthesis){chirp('happy');return}
+  ear.pause();babbling=true;
+  const u=new SpeechSynthesisUtterance(t);u.lang='ja-JP';
+  const v=speechSynthesis.getVoices().find(v=>/^ja/i.test(v.lang));if(v)u.voice=v;
+  u.pitch=2;u.rate=1.05;u.volume=isNight()?.45:1;
+  let done=false;const fin=()=>{if(done)return;done=true;babbling=false;ear.resume()};
+  u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(2000,t.length*350));
+  try{speechSynthesis.cancel();speechSynthesis.speak(u)}catch{fin()}
+}
+function learnWord(w){
+  w=String(w||'').replace(/[^\u3040-\u30ffー]/g,'').slice(0,8);if(!w)return;
+  if(!PS.vocab)PS.vocab=[];
+  if(PS.vocab.includes(w))return;
+  PS.vocab.push(w);if(PS.vocab.length>30)PS.vocab.shift();savePS();drawVocab();
+  setTimeout(()=>{setMood('kirakira',2600);chirp('win');for(let i=0;i<6;i++)emit('sparkle')},1800);
+}
+function drawVocab(){const el=$('vocab');if(el)el.textContent=(PS.vocab&&PS.vocab.length)?PS.vocab.join('、'):'まだありません'}
+ACTS.yes=()=>[{o:{f:{y:.07},L:{h:.92}},ms:170},{o:{f:{y:-.02}},ms:170},{o:{f:{y:.07},L:{h:.92}},ms:170},{o:null,ms:200}];
+ACTS.no=()=>[{o:{f:{x:-.14,tilt:-5}},ms:130},{o:{f:{x:.14,tilt:5}},ms:130},{o:{f:{x:-.14,tilt:-5}},ms:130},{o:{f:{x:.14,tilt:5}},ms:130},{o:null,ms:200}];
+function babyAct(r,heard){
+  const lv=level();
+  const e=MOOD[r.expression]&&r.expression!=='listen'?r.expression:'happy';
+  setMood(e,3600);
+  let d=0;
+  if(r.answer==='yes'){playSeq(ACTS.yes());d=800}
+  else if(r.answer==='no'){playSeq(ACTS.no());d=800}
+  else if(r.answer==='dontknow'){setMood('confused',2600);chirp('question');d=600}
+  const dir={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1],user:[0,0]}[r.look];
+  if(dir)gazeOverride={x:dir[0],y:dir[1],until:performance.now()+1800};
+  setTimeout(()=>{
+    const a=r.action;
+    if(a==='laugh'){setMood('laugh',2400);chirp('giggle')}
+    else if(a==='cry'){setMood('cry',3000);chirp('sad')}
+    else if(a==='sleep')playSeq(ACTS.nod());
+    else if(a==='sneeze')sneeze();
+    else if(a==='hum')hum();
+    else if(a==='hide')playSeq(ACTS.peek());
+    else if(ACTS[a])playSeq(ACTS[a]());
+    if(r.babble)setTimeout(()=>babble(r.babble),a&&a!=='none'?300:0);
+    else if(!a||a==='none')chirp(['happy','question','purr','pop'][Math.floor(Math.random()*4)]);
+  },d);
+  if(r.remember)remember(r.remember);
+  if(r.learn_word)learnWord(r.learn_word);
+  if(r.game&&r.game!=='none'){offer=null;setTimeout(()=>game.start(r.game),2200)}
+  addAff(1,'babytalk',30000);
+}
+const brain={
+  busy:false,hist:[],
+  async models(){
+    const PREF=['gemini-3.1-flash-lite','gemini-3-flash-lite','gemini-3.1-flash','gemini-3-flash','gemini-3.5-flash','gemini-2.5-flash-lite','gemini-2.5-flash'];
+    let avail=null;
+    try{
+      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(S.key)}`);const j=await r.json();
+      if(j.error)throw new Error('KEY:'+(j.error.message||j.error.status));
+      avail=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,'')).filter(n=>/^gemini/.test(n)&&!/tts|image|live|embed|audio|robotics|computer|vision|thinking|exp/i.test(n));
+    }catch(e){if(String(e.message).startsWith('KEY:'))throw e}
+    let order=avail&&avail.length?[...PREF.filter(p=>avail.includes(p)),...avail.filter(a=>!PREF.includes(a)&&/flash/.test(a))]:PREF;
+    if(S.tmodel)order=[S.tmodel,...order.filter(x=>x!==S.tmodel)];
+    return order.slice(0,5);
+  },
+  prompt(){
+    const lv=level(),vocab=(PS.vocab||[]);
+    return `あなたは、リビングのタブレットに住む赤ちゃんのような生き物「${NAME}」です。家族の言葉はちゃんと理解できますが、まだ言葉を話せません。
+家族の発言に、言葉ではなく「表情(expression)・動き(action)・赤ちゃんの声(babble)」で反応してください。
+- babble: 赤ちゃんの声だけ。例「あー！」「うー？」「ばぶ」「だぁ！」「きゃっきゃ」「んまんま」「ぶー」「えへへ」「あうあう」「ふぇ…」。ひらがな2〜8文字。普通の言葉や文は絶対に使わない。ただし「話せる言葉」にある言葉だけは、たどたどしく混ぜてよい(例「ぱぱ！」「みる、すき」)。黙っていたいときは空にする。
+- answer: はい/いいえで答えられる質問なら yes か no(うなずく/首をふる)。分からないこと・難しいこと(ニュース、計算、天気など)は dontknow(首をかしげる)。それ以外は none。
+- expression と action で気持ちを豊かに表す。ほめられたら喜んで跳ねる、怒られたらしょんぼり・泣く、遊ぼうと言われたらはしゃぐ、歌って・踊ってと言われたら踊る、眠いねと言われたら眠そうにする、など。同じ反応ばかりにならないように変化をつける。
+- look: 「あっちを見て」「上に何かいる」など方向を言われたらその方向。家族を見るなら user。
+- game: 「いないいないばあ」「あっち向いてホイ」をしようと言われたら、または遊びに誘われて乗り気なら。
+- learn_word: 家族が「〇〇って言ってごらん」のように言葉を教えてくれたときだけ、その言葉をひらがなで短く。
+- remember: 家族が自分たちのこと(名前、呼び名、好きなもの、誕生日など)を教えてくれたら短い文で。健康・お金などデリケートな話は覚えない。
+- 家族の発言のあとに「（相手の表情: …）」が付くことがある。気持ちをくんでよい。
+今の状況:
+- ${new Date().toLocaleString('ja-JP',{dateStyle:'full',timeStyle:'short'})}
+- 家に来て${days()}日目。家族とのなかよし度は「${LV[lv][1]}」。${['まだ人見知りで、反応は控えめでおずおず。','打ち解けてきて、よく笑う。','家族が大好きで、よく甘える。','家族の一員として、思いきり甘えてはしゃぐ。'][lv]}
+- 話せる言葉: ${vocab.length?vocab.join('、'):'まだない'}
+- ${memPrompt()}${offer&&performance.now()<offer.until?'\n- ミルはついさっき、家族に「遊んで」とねだったところ。':''}`;
+  },
+  schema:{type:'OBJECT',properties:{
+    expression:{type:'STRING',enum:Object.keys(MOOD).filter(k=>k!=='listen')},
+    action:{type:'STRING',enum:BABY_ACTIONS},
+    babble:{type:'STRING'},
+    answer:{type:'STRING',enum:['none','yes','no','dontknow']},
+    look:{type:'STRING',enum:['none','left','right','up','down','user']},
+    game:{type:'STRING',enum:['none','peekaboo','acchimuite']},
+    learn_word:{type:'STRING'},
+    remember:{type:'STRING'}
+  },required:['expression','action','babble','answer']},
+  async think(text){
+    if(this.busy||!S.key)return;
+    this.busy=true;listening=false;setBusy(true);setMood('curious');gazeOverride={x:0,y:0,until:performance.now()+3000};
+    const ex=S.sense&&S.senseTalk?sense.summary():'';
+    const user={role:'user',parts:[{text:ex?`${text}\n（相手の表情: ${ex}）`:text}]};
+    let res=null,last='';
+    try{
+      for(const m of await this.models()){
+        try{
+          const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(S.key)}`,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({systemInstruction:{parts:[{text:this.prompt()}]},contents:[...this.hist,user],generationConfig:{responseMimeType:'application/json',responseSchema:this.schema,temperature:1.1,maxOutputTokens:300}})});
+          const j=await r.json();
+          if(j.error){last=m+': '+(j.error.message||j.error.status);if(/API key/i.test(last))break;continue}
+          const t=j.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
+          res=JSON.parse(t);if(S.tmodel!==m){S.tmodel=m;saveS();setStat('赤ちゃんモードのモデル: '+m)}
+          this.hist.push(user,{role:'model',parts:[{text:t}]});this.hist=this.hist.slice(-12);
+          break;
+        }catch(e){last=m+': '+(e.message||e)}
+      }
+    }catch(e){last=String(e.message||e)}
+    this.busy=false;setBusy(false);
+    if(res)babyAct(res,text);
+    else{setMood('dizzy',2500);chirp('question');setStat('理解できなかった: '+last.slice(0,200));if(S.tmodel){S.tmodel='';saveS()}}
+  }
+};
+/* 耳: 赤ちゃんモードでは「ねえミル」がなくても、ミルを見ながら話しかければ聞く */
+const ear={
+  rec:null,on:false,paused:false,win:0,
+  wanted(){return !!SR&&armed&&S.persona==='baby'&&!!S.key&&!game.mode&&!this.paused&&!babbling&&(!S.cam||!S.gate||present())},
+  sync(){if(this.wanted())this.start();else this.stop()},
+  start(){
+    if(this.on||!SR)return;
+    const r=new SR();r.lang='ja-JP';r.continuous=true;r.interimResults=true;
+    r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];this.heard(x[0].transcript,x.isFinal)}};
+    r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){setStat('マイクが許可されませんでした');S.persona='talk';saveS();this.stop()}};
+    r.onend=()=>{this.on=false;this.rec=null;if(this.wanted())setTimeout(()=>this.start(),300);else if(!live.ws)micDot.dataset.s=''};
+    try{r.start();this.rec=r;this.on=true;micDot.dataset.s='wake'}catch{this.on=false}
+  },
+  stop(){if(this.rec){const r=this.rec;this.rec=null;r.onend=null;try{r.abort()}catch{}}this.on=false;if(!live.ws)micDot.dataset.s=''},
+  pause(){this.paused=true;this.stop()},
+  resume(){this.paused=false;setTimeout(()=>this.sync(),250)},
+  addressed(t){
+    const now=performance.now();
+    return /ミル|みるちゃん/.test(t)||WAKE_RAW.test(t)||now<this.win||(S.listenFacing&&sense.facingT&&now-sense.facingT<1500);
+  },
+  heard(t,final){
+    t=t.trim();if(!t)return;
+    const now=performance.now();
+    if(!this.addressed(t)){
+      /* 自分あての話じゃなくても、たまに耳をすませるように見る */
+      if(final&&Math.random()<.25&&!seqActive&&!brain.busy&&mood==='neutral'){gazeOverride={x:cam.seen()?cam.fx:gSide*.4,y:0,until:now+1200};setMood('curious',1200)}
+      return;
+    }
+    if(sleeping){wake(true);setMood('surprised',1200);chirp('wake')}
+    lastAct=now;
+    if(!final){if(!brain.busy){listening=true;you.textContent=t;clearTimeout(capT);if(mood!=='listen')setMood('listen')}return}
+    listening=false;you.textContent=t;
+    this.win=now+20000; /* 話しかけられたら20秒は続けて聞く */
+    brain.think(t.replace(WAKE_RAW,'').trim()||t);
+  }
+};
+setInterval(()=>{if(S.persona==='baby')ear.sync();if(listening&&S.persona==='baby'&&!ear.on)listening=false},2000);
+
+/* ============ 自分から話しかける ============ */
+const INIT_GAP=[Infinity,8*60e3,3*60e3,80e3]; /* しない/少なめ/ふつう/多め */
+let lastInit=0;
+function initiative(){
+  const now=performance.now(),looking=sense.facingT&&now-sense.facingT<2000,vocab=PS.vocab||[];
+  const name=vocab.find(w=>/^(ぱぱ|まま|とと|かか|にい|ねえ|じいじ|ばあば)/.test(w))||vocab[Math.floor(Math.random()*vocab.length)];
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  const kinds=looking?['coo','coo','curious','show','play']:['call','call','show','play','curious'];
+  if(isNight())kinds.push('sleepy','sleepy');
+  const k=pick(kinds);
+  gazeOverride={x:cam.seen()?cam.fx:0,y:0,until:now+2500};
+  if(k==='call'){setMood('excited',2400);playSeq(ACTS.hop());setTimeout(()=>babble(name&&Math.random()<.6?name+'！':pick(['あー！','うー！','ばぶ！','だぁ！','あーうー！'])),500)}
+  else if(k==='coo'){setMood(level()>=2?'love':'happy',2600);chirp('purr');setTimeout(()=>babble(pick(['えへへ','きゃっ','あうー','んふふ'])),400)}
+  else if(k==='curious'){setMood('curious',2400);chirp('question');setTimeout(()=>babble(pick(['うー？','あ？','んー？'])),300)}
+  else if(k==='show'){playSeq(ACTS[pick(['spin','dance','boing','hop'])]());setTimeout(()=>{if(!babbling){setMood('smug',2200);babble(pick(['きゃっ！','だぁ！','ふふん']))}},2600)}
+  else if(k==='play'){setMood('excited',3000);playSeq(ACTS.boing());offer={until:now+25000};ear.win=now+25000;setTimeout(()=>babble(vocab.includes('あそぼ')?'あそぼ？':pick(['んー！んー！','あー、あー！','あそ…ぶ？'])),600)}
+  else if(k==='sleepy'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1}},900);setTimeout(()=>babble('ふぁ…'),300)}
+}
+setInterval(()=>{
+  if(S.persona!=='baby'||!S.chatty||!armed||!S.key)return;
+  const now=performance.now();
+  if(sleeping||busy||babbling||brain.busy||game.mode||live.ws||seqActive||listening||setp.classList.contains('on')||pal.classList.contains('on'))return;
+  if(!(cam.on?cam.seen(now):now-lastAct<120000))return; /* 誰かがいるときだけ */
+  const gap=INIT_GAP[S.chatty]*(isNight()?2:1);
+  if(now-Math.max(lastAct,lastInit)<gap*rr(.7,1.3))return;
+  lastInit=now;initiative();
+},5000);
+
+$('vocabClear').addEventListener('click',()=>{if(PS.vocab?.length&&confirm(NAME+'が話せる言葉を全部消しますか？')){PS.vocab=[];savePS();drawVocab()}});
+
 /* ============ タップ ============ */
 hit.addEventListener('click',()=>{
   if(suppressClick){suppressClick=false;return}
@@ -1257,6 +1460,10 @@ hit.addEventListener('click',()=>{
   if(first&&!S.key){setp.classList.add('on');fillSet();setStat('最初にGeminiのAPIキーを入れて「保存」を押してください');return}
   if(wake())return;
   if(game.mode){game.stop();return}                         /* 遊びの途中でタップ → やめる */
+  if(S.persona==='baby'){                                    /* 赤ちゃん: タップすると「なあに？」と聞く体勢に */
+    if(babbling){try{speechSynthesis.cancel()}catch{}return}
+    ear.win=performance.now()+20000;ear.paused=false;ear.sync();setOverlay({L:{h:1.12}},220);setMood('listen',4000);chirp('pop');return;
+  }
   if(talking){audio.stop();talking=false;return}          /* 話している途中でタップ → 止める */
   if(live.ws||listening){live.close();return}             /* 会話中・接続中にタップ → 会話を終える */
   setOverlay({L:{h:.86,w:1.08}},90);                        /* タップされた瞬間に少し身構える */
@@ -1276,9 +1483,9 @@ function showTools(){
 addEventListener('pointerdown',showTools,true);addEventListener('keydown',showTools,true);
 showTools();
 
-document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();ear.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
 
-window.__mil={sense,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
+window.__mil={sense,brain,babyAct,initiative,ear,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{}); /* ホーム画面にアプリとして追加できるように */
 fillSet();
 scheduleBlink(performance.now());
