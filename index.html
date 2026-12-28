@@ -206,6 +206,7 @@ let listening=false,busy=false,lastAct=performance.now(),sleeping=false,nextIdle
 const DEF={key:'',voice:'Leda',model:'',wake:true,cam:true,gate:true,duplex:true,sound:true,srMode:true,sense:true,senseTalk:true,persona:'baby',body:true,bgMode:'auto',bgDay:'#f3c55b',chatty:2,listenFacing:true,tmodel:''};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('mil-gemini')||'{}'))}catch{}
+if(!S.babyFix){S.babyFix=1;S.persona='baby';try{localStorage.setItem('mil-gemini',JSON.stringify(S))}catch{}} /* 以前の不具合で勝手に「おしゃべり」になった設定を、一度だけ赤ちゃんに戻す */
 if(S.model==='gemini-2.5-flash-native-audio-preview-12-2025')S.model=''; /* 旧初期値は自動選択に戻す */
 function saveS(){try{localStorage.setItem('mil-gemini',JSON.stringify(S))}catch{}}
 /* ============ 表情 ============ */
@@ -698,6 +699,8 @@ tick();setInterval(tick,15000);
 /* ============ 字幕 ============ */
 let capT=0;
 function fadeCaps(ms){clearTimeout(capT);capT=setTimeout(()=>{say.textContent='';you.textContent=''},ms)}
+/* ミル自身のせりふ。赤ちゃんのときは言葉にせず、気持ちに合った声だけ出す */
+function milSay(t,ms){if(S.persona==='baby')babble(cooFor(mood));else note(t,ms)}
 function note(t,ms=8000){say.textContent=t;fadeCaps(ms)}
 function setStat(t){stat.textContent=t}
 
@@ -715,7 +718,7 @@ addEventListener('pointermove',e=>{
   if(pet&&e.buttons){pet.d+=Math.hypot(e.clientX-pet.x,e.clientY-pet.y);pet.x=e.clientX;pet.y=e.clientY;
     if(!petted&&pet.d>u/DPR*3&&performance.now()-pet.t>450&&!busy&&!talking){petted=true;suppressClick=true;wake(true);const l=level();
       setMood([['shy'],['calm','shy'],['love','calm','shy'],['love','calm','laugh']][l][Math.floor(Math.random()*(l+1))]||'shy',2600);chirp(l>=2&&Math.random()<.5?'giggle':'purr');
-      note([['…え、えへへ','ちょっと照れる…'],['えへへ…','くすぐったいよ〜'],['もっとなでて〜','ごきげん！'],['だいすき！','ずっとなでてて〜']][l][Math.floor(Math.random()*2)],4000);addAff(1,'pet',30000);seenNow()}}
+      milSay([['…え、えへへ','ちょっと照れる…'],['えへへ…','くすぐったいよ〜'],['もっとなでて〜','ごきげん！'],['だいすき！','ずっとなでてて〜']][l][Math.floor(Math.random()*2)],4000);addAff(1,'pet',30000);seenNow()}}
 });
 addEventListener('pointerup',()=>{pet=null});
 
@@ -1134,7 +1137,7 @@ function relationPrompt(){
 /* ============ ペット: あいさつ(おはよう・おかえり・すねる) ============ */
 function milestone(){
   const dd=days();
-  if([7,30,100,200,365,500,1000].includes(dd)&&PS.mile!==dd){PS.mile=dd;savePS();setTimeout(()=>{setMood('kirakira',3000);chirp('win');note(`${NAME}が来て${dd}日！これからもよろしくね`,6000)},3600)}
+  if([7,30,100,200,365,500,1000].includes(dd)&&PS.mile!==dd){PS.mile=dd;savePS();setTimeout(()=>{setMood('kirakira',3000);chirp('win');note(`${NAME}が来て${dd}日！`,6000)},3600)}
 }
 function greet(gapMs){
   if(live.ws||busy||game.mode)return;
@@ -1142,14 +1145,14 @@ function greet(gapMs){
   if(PS.greet!==today&&h>=5&&h<11){
     PS.greet=today;savePS();
     setOverlay({L:{h:1.22,w:.86},f:{y:-.05}},500);
-    setTimeout(()=>{setMood('happy',2600);chirp('wake');note('おはよう！',5000)},600);
+    setTimeout(()=>{setMood('happy',2600);chirp('wake');milSay('おはよう！',5000)},600);
     milestone();return;
   }
   if(away>2*864e5){ /* 2日以上ぶり: 少しすねてから仲直り */
-    setMood('pout',2600);chirp('sad');note('…ずっと待ってたんだから',4000);
-    setTimeout(()=>{setMood('happy',2200);chirp('happy');note('でも、おかえり！',4000)},2800);return;
+    setMood('pout',2600);chirp('sad');milSay('…ずっと待ってたんだから',4000);
+    setTimeout(()=>{setMood('happy',2200);chirp('happy');milSay('でも、おかえり！',4000)},2800);return;
   }
-  if(gapMs>30*60000){setMood('excited',2200);chirp('happy');note('おかえり！',4000);addAff(1,'greet',600000);milestone()}
+  if(gapMs>30*60000){setMood('excited',2200);chirp('happy');milSay('おかえり！',4000);addAff(1,'greet',600000);milestone()}
 }
 
 /* ============ ペット: 持ち上げ・ゆらし・ドック ============ */
@@ -1159,11 +1162,11 @@ addEventListener('devicemotion',e=>{
   const now=performance.now(),m=Math.hypot(a.x,a.y,a.z)||1,dev=Math.abs(m-9.81);
   if(dev>1.2)lastMoveT=now;
   shakeE=shakeE*.9+dev;
-  if(shakeE>60&&now-motionReactT>3500){motionReactT=now;wake(true);setMood('dizzy',3000);chirp('surprise');note('ゆ、ゆらさないで〜',3500);return}
+  if(shakeE>60&&now-motionReactT>3500){motionReactT=now;wake(true);setMood('dizzy',3000);chirp('surprise');milSay('ゆ、ゆらさないで〜',3500);return}
   const g=[a.x/m,a.y/m,a.z/m];
   if(!gBase){gBase=g;return}
   const dot=clamp(g[0]*gBase[0]+g[1]*gBase[1]+g[2]*gBase[2],-1,1),ang=Math.acos(dot)*180/Math.PI;
-  if(ang>22&&now-motionReactT>4000&&!talking){motionReactT=now;wake(true);setMood('surprised',1800);chirp('surprise');note(['わっ、どこいくの？','だっこ？','ふわっ…！'][Math.floor(Math.random()*3)],3500)}
+  if(ang>22&&now-motionReactT>4000&&!talking){motionReactT=now;wake(true);setMood('surprised',1800);chirp('surprise');milSay(['わっ、どこいくの？','だっこ？','ふわっ…！'][Math.floor(Math.random()*3)],3500)}
   const k=ang>22?.01:.002;gBase=gBase.map((v,i)=>v+(g[i]-v)*k);const nb=Math.hypot(...gBase)||1;gBase=gBase.map(v=>v/nb); /* 新しい向きにゆっくり慣れる */
 });
 navigator.getBattery?.().then(b=>{
@@ -1171,8 +1174,8 @@ navigator.getBattery?.().then(b=>{
   b.addEventListener('chargingchange',()=>{
     const moved=performance.now()-lastMoveT<5000; /* 90%で充電が止まっただけのときは反応しない */
     if(armed&&moved&&!talking){
-      if(b.charging&&!prev){setMood('happy',2200);chirp('happy');note('ただいま、ドック！',3500)}
-      else if(!b.charging&&prev){setMood('surprised',2000);chirp('surprise');note('わっ、おでかけ？',3500)}
+      if(b.charging&&!prev){setMood('happy',2200);chirp('happy');milSay('ただいま、ドック！',3500)}
+      else if(!b.charging&&prev){setMood('surprised',2000);chirp('surprise');milSay('わっ、おでかけ？',3500)}
     }
     prev=b.charging;
   });
@@ -1216,7 +1219,7 @@ function peekTick(found,big,now){
   if(found&&big){
     if(peek.state==='hiding'){
       const hid=now-peek.lostT;peek.state='idle';peek.cool=now+1500;
-      if(hid>600&&hid<5000){gazeSeq=[];setMood('laugh',2200);chirp('giggle');setOverlay({f:{y:-.06}},160);note(['きゃはは！','ばあ！みつけた！','もういっかい！'][Math.floor(Math.random()*3)],3000);addAff(2,'peek',20000);for(let i=0;i<6;i++)emit('sparkle')}
+      if(hid>600&&hid<5000){gazeSeq=[];setMood('laugh',2200);chirp('giggle');setOverlay({f:{y:-.06}},160);milSay(['きゃはは！','ばあ！みつけた！','もういっかい！'][Math.floor(Math.random()*3)],3000);addAff(2,'peek',20000);for(let i=0;i<6;i++)emit('sparkle')}
     }
     peek.bigT=now;return;
   }
@@ -1246,12 +1249,14 @@ const game={
   start(g){
     if(!S.cam||!cam.on){note('カメラをオンにすると遊べるよ',5000);return}
     wake(true);wakeWord.stop();
-    if(g==='peekaboo'){setMood('excited',2500);chirp('happy');note('いないいない…ってしてみて！',6000);speak2('いないいない、ってしてみて！');return}
+    if(g==='peekaboo'){setMood('excited',2500);chirp('happy');if(S.persona==='baby'){note('顔を手でかくして、ぱっと見せてあげてね',6000);speak2('あー！')}else{note('いないいない…ってしてみて！',6000);speak2('いないいない、ってしてみて！')}return}
     if(g==='acchimuite'&&!this.mode)this.acchi();
   },
-  stop(){if(!this.mode)return;this.mode=null;try{speechSynthesis.cancel()}catch{}arrow=null;gazeOverride=null;setMood('neutral');note('またあそぼうね',3000)},
+  stop(){if(!this.mode)return;this.mode=null;try{speechSynthesis.cancel()}catch{}arrow=null;gazeOverride=null;setMood('neutral');milSay('またあそぼうね',3000)},
   wait(ms){return new Promise(r=>setTimeout(r,ms))},
-  async line(t,ms=0){say.textContent=t;clearTimeout(capT);await speak2(t);if(ms)await this.wait(ms)},
+  async line(t,ms=0){
+    if(S.persona==='baby'){say.textContent=t.replace(/やられた〜|つぎは負けないよ/,'');clearTimeout(capT);if(t.startsWith('あっち、'))await speak2('あー、うー',{pitch:2});else await this.wait(Math.max(1500,t.length*110));if(ms)await this.wait(ms);return}
+    say.textContent=t;clearTimeout(capT);await speak2(t);if(ms)await this.wait(ms)},
   async acchi(){
     this.mode='acchi';let dodged=0,r=0,tries=0;
     setMood('determined');chirp('happy');
@@ -1274,7 +1279,7 @@ const game={
       arrow={dir,until:performance.now()+1600};
       gazeOverride={x:dir==='left'?-1:dir==='right'?1:0,y:dir==='up'?-1:dir==='down'?1:0,until:performance.now()+1600};
       setOverlay({b:{left:{aL:.55},right:{aR:.55},up:{aL:1.1,aR:1.1},down:{aL:-.1,aR:-.1}}[dir]},1600);
-      say.textContent='ホイ！';chirp('surprise');speak2('ホイ！',{rate:1.3,pitch:1.6});
+      say.textContent='ホイ！';chirp('surprise');speak2(S.persona==='baby'?'だぁ！':'ホイ！',{rate:1.3,pitch:S.persona==='baby'?2:1.6});
       let best='none',score=0;const t1=performance.now();
       while(performance.now()-t1<1100){
         if(performance.now()-cam.poseT<300){
@@ -1395,7 +1400,7 @@ const sense={
     this.tiltT=0;
     if(this.presentSince&&!this.lostT){this.lostT=now;
       /* しばらく一緒にいた人が離れていった → 見送る */
-      const h=this.hist;if(now-this.presentSince>20000&&h.length>3&&h[h.length-1][3]<h[0][3]*.85)this.react('leave',()=>{setMood('sad',1800);chirp('sad');note('いってらっしゃい…',2500)},{cool:60000,prob:.8});
+      const h=this.hist;if(now-this.presentSince>20000&&h.length>3&&h[h.length-1][3]<h[0][3]*.85)this.react('leave',()=>{setMood('sad',1800);chirp('sad');milSay('いってらっしゃい…',2500)},{cool:60000,prob:.8});
     }
     if(this.lostT&&now-this.lostT>3000){this.presentSince=0;this.hist=[]}
   },
@@ -1412,11 +1417,11 @@ const sense={
     /* 手を振る = 開いた手が左右に往復 */
     if(name==='Open_Palm'&&this.hand.length>4&&reversals(this.hand.map(x=>x[1]),.04)>=2){
       this.hand=[];const justCame=now-this.presentSince<20000;
-      this.react('wave',()=>{playSeq(ACTS.bye());chirp('happy');note(justCame?'やっほー！':'ばいばい？またね！',2500)},{cool:8000,talkOK:true});return;
+      this.react('wave',()=>{playSeq(ACTS.bye());chirp('happy');milSay(justCame?'やっほー！':'ばいばい？またね！',2500)},{cool:8000,talkOK:true});return;
     }
     if(this.gestN<2)return;
     const map={
-      Thumb_Up:()=>{playSeq(ACTS.hop());chirp('win');note('やったね！',2000)},
+      Thumb_Up:()=>{playSeq(ACTS.hop());chirp('win');milSay('やったね！',2000)},
       Victory:()=>{setMood('kirakira',2200);for(let i=0;i<6;i++)emit('sparkle');chirp('happy')},
       ILoveYou:()=>{setMood('love',2400);emit('hearts');emit('hearts');chirp('giggle')},
       Thumb_Down:()=>{setMood('pout',2000);chirp('sad')},
@@ -1440,8 +1445,19 @@ const sense={
 let babbling=false,offer=null;
 const BABY_ACTIONS=['none','hop','dance','spin','peek','hearts','stars','boing','cross','shake','laugh','cry','sleep','sneeze','hum','hide','wave','clap','peekaboo_self','hug','thumbsuck','tummy'];
 /* 赤ちゃん語を高い声で読み上げる(端末の読み上げ機能・無料) */
+const COO={happy:['きゃっ','あー！','えへ'],laugh:['きゃっきゃっ','あははっ'],love:['んまっ','えへへ'],kirakira:['わぁ','あー！'],excited:['だぁ！','あー！あー！'],sad:['ふぇ…','うー…'],cry:['ふぇーん','うぇーん'],angry:['ぶー！','むー！'],pout:['ぶー','むー'],surprised:['わっ','あっ'],scared:['ひゃっ'],dizzy:['うわわ','あうー'],curious:['んー？','あー？'],confused:['うー？','んー？'],sleepy:['ふぁー','むにゃ'],shy:['えへ','んふ'],calm:['んー','ふぁ']};
+function cooFor(m){const a=COO[m]||['あうー','ばぶ','あー'];return a[Math.floor(Math.random()*a.length)]}
+const toHira=x=>x.replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+const BABY_RE=/^(?:きゃ|ひゃ|ふぇ|うぇ|にゃ|ふぁ|えへ|んふ|[あいうえおぁぃぅぇぉんっーばぶまむぱぷだぐふわはへ])+$/;
+/* Geminiが普通の言葉を返しても、声に出すのは赤ちゃん語と、教えてもらった言葉だけ */
+function babyOnly(t){
+  const vocab=(PS.vocab||[]).map(toHira);
+  const ok=(t.match(/[^！？!?…、。〜]+[！？!?…、。〜]*/g)||[]).filter(p=>{const w=toHira(p.replace(/[！？!?…、。〜]/g,''));return vocab.includes(w)||(w.length<=8&&BABY_RE.test(w))});
+  return ok.length?ok.join(''):cooFor(mood);
+}
 function babble(t){
   t=String(t||'').replace(/[^\u3040-\u30ffー〜！？!?…、。]/g,'').slice(0,16);
+  if(t)t=babyOnly(t);
   if(!t)return;
   say.textContent=t;fadeCaps(4000);
   if(!S.sound||!window.speechSynthesis){lipStart(t);chirp('happy');return}
@@ -1613,7 +1629,7 @@ function initiative(){
   else if(k==='coo'){setMood(level()>=2?'love':'happy',2600);chirp('purr');setTimeout(()=>babble(pick(['えへへ','きゃっ','あうー','んふふ'])),400)}
   else if(k==='curious'){setMood('curious',2400);chirp('question');setTimeout(()=>babble(pick(['うー？','あ？','んー？'])),300)}
   else if(k==='show'){playSeq(ACTS[pick(['spin','dance','baa','clap','tummy'])]());setTimeout(()=>{if(!babbling){setMood('smug',2200);babble(pick(['きゃっ！','だぁ！','ふふん']))}},2600)}
-  else if(k==='play'){setMood('excited',3000);playSeq(ACTS.boing());offer={until:now+25000};ear.win=now+25000;setTimeout(()=>babble(vocab.includes('あそぼ')?'あそぼ？':pick(['んー！んー！','あー、あー！','あそ…ぶ？'])),600)}
+  else if(k==='play'){setMood('excited',3000);playSeq(ACTS.boing());offer={until:now+25000};ear.win=now+25000;setTimeout(()=>babble(vocab.includes('あそぼ')?'あそぼ？':pick(['んー！んー！','あー、あー！','だぁ？'])),600)}
   else if(k==='sleepy'){setMood('sleepy',2600);setOverlay({L:{up:.4,h:1.1},m:{w:.8,c:0,o:1},b:{aL:.9,aR:.9}},1200);setTimeout(()=>babble('ふぁ…'),300)}
 }
 setInterval(()=>{
@@ -1667,7 +1683,7 @@ showTools();
 
 document.addEventListener('visibilitychange',()=>{if(document.hidden){wakeWord.stop();ear.stop();if(live.ws)live.close()}else{try{navigator.wakeLock?.request('screen').catch(()=>{})}catch{}wakeWord.sync()}});
 
-window.__mil={theme,S,lip,lipStart,babble,nap:v=>{sleeping=v;retarget(performance.now())},sense,brain,babyAct,initiative,ear,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
+window.__mil={theme,S,babyOnly,milSay,PS,lip,lipStart,babble,nap:v=>{sleeping=v;retarget(performance.now())},sense,brain,babyAct,initiative,ear,mood:()=>mood,lvl:()=>level(),sneeze,hiccup,spawnBug,hum,greet,remember,game,chirp,setMood,playSeq:n=>playSeq(ACTS[n]()),ACTS}; /* 動作確認用 */
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{}); /* ホーム画面にアプリとして追加できるように */
 fillSet();
 scheduleBlink(performance.now());
